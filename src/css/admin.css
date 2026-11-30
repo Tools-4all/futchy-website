@@ -219,6 +219,13 @@ a.tile--link:hover { border-color: rgba(39, 217, 212, 0.55); background: linear-
 a.tile--link:active { transform: scale(0.985); }
 .tile__go { position: absolute; top: 14px; inset-inline-end: 14px; font-size: 11.5px; font-weight: 700; color: var(--aqua);
             padding: 2px 8px; border-radius: 999px; background: var(--aqua-soft); }
+/* the label never runs into the button: it keeps the button's width free at its end (Chen 2026-11-30, the live tile) */
+a.tile--link .tile__label { padding-inline-end: 78px; }
+@media (max-width: 560px) {
+  .tile__go { top: 11px; inset-inline-end: 8px; font-size: 10px; padding: 1px 6px; }
+  a.tile--link .tile__label { padding-inline-end: 54px; font-size: 12px; gap: 5px; white-space: nowrap; }
+}
+}
 
 /* ---- tables at phone width (375-430 px): names never wrap, the numbers get tighter and shorter headers ---- */
 @media (max-width: 560px) {
