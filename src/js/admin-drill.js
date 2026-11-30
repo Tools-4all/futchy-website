@@ -485,15 +485,16 @@ function peopleCard(d) {
   const f = PEOPLE_FILTERS.find(x => x.key === peopleFilter) || PEOPLE_FILTERS[0];
   const people = all.filter(f.test);
   const more = (d.people_total || 0) > all.length ? ` · מוצגים ${num(all.length)} מתוך ${num(d.people_total)}` : "";
-  const who = (p) => p.username || (p.signed_in ? "מחובר לחשבון" : "אורח");
-  const whoRaw = (p) => [p.level ? `רמה ${p.level}` : null, p.new ? "חדש היום" : null].filter(Boolean).join(" · ") || null;
-  const card = table("מי מחובר עכשיו", `כל שחקן בשורה · אונליין קודם, אחר כך משחק, חוף ותפריטים · מתעדכן כל 30 שניות${more}`, [
+  const who = (p) => p.username || "אורח";
+  const whoRaw = (p) => [p.short_id ? `${p.short_id}…` : null, p.level ? `רמה ${p.level}` : null, p.new ? "חדש היום" : null]
+    .filter(Boolean).join(" · ") || null;
+  const card = table("מי משחק עכשיו", `שם משתמש, מדינה וטלפון · משחקי אונליין קודם, אחר כך מי שבפנים הכי הרבה זמן · מתעדכן כל 30 שניות${more}`, [
     { label: "שחקן", get: who, raw: whoRaw },
+    { label: "מדינה", get: r => countryName(r.country), raw: r => r.country === "?" ? null : r.country },
+    { label: "טלפון", get: r => r.platform === "LinuxServer-dev" ? L.platform(r.platform) : L.device(r.device), raw: r => L.os(r.os) },
     { label: "מה עושה עכשיו", short: "מה עושה", get: r => L.personActivity(r) },
     { label: "כמה זמן בפנים", short: "בפנים", get: r => r.session_seconds, fmt: duration, num: true,
       raw: r => r.session_known ? null : "לפחות" },
-    { label: "מדינה", get: r => countryName(r.country), raw: r => r.country === "?" ? null : r.country },
-    { label: "טלפון", get: r => r.platform === "LinuxServer-dev" ? L.platform(r.platform) : L.device(r.device), raw: r => L.os(r.os) },
     { label: "גרסה", get: r => version(r.app_version, r.build), raw: r => ENV_SHORT[r.env] || r.env }],
     people, { wide: true, empty: all.length ? "אין כרגע שחקנים בסוג הזה." : "אף אחד לא מחובר עכשיו." });
   const chips = el("div", "chips");
@@ -535,8 +536,8 @@ function drawLive(d) {
   const os = L.groupBy(d.os, r => L.os(r.value), ["players"]).sort((a, b) => b.players - a.players);
   const rawOf = (r) => r.raws.length === 1 ? r.raws[0].value : `${r.raws.length} גרסאות: ${r.raws.slice(0, 3).map(x => x.value).join(", ")}${r.raws.length > 3 ? "…" : ""}`;
   const known = d.session_lengths.filter(b => b.bucket !== "unknown" || b.players > 0);
+  $("people").replaceChildren(peopleCard(d));
   $("tables").replaceChildren(
-    peopleCard(d),
     table("מה עושים עכשיו", "לפי האירועים האחרונים של כל שחקן · משך = מתחילת הכניסה הנוכחית", [
       { label: "פעילות", get: r => L.activity(r.activity, r.detail), raw: r => r.detail || null },
       { label: "שחקנים", get: r => r.players, num: true, bar: true },
