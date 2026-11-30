@@ -149,7 +149,22 @@ window.FutchyLabels = (() => {
     if (ev === "online_end") return venue && venue !== "online" ? `אונליין · ${mode(venue)}` : "אונליין";
     return event(ev);
   }
-  const ONLINE_VENUES = { stadium: "האצטדיון", favela: "פאבלה", maincourt: "המגרש הראשי", mirante: "מיראנטה (מעגלים)" };
+  const ONLINE_VENUES = { stadium: "האצטדיון", favela: "פאבלה", maincourt: "המגרש הראשי", mirante: "מיראנטה (מעגלים)",
+    railay: "ריילאי (מעגלים)", trumpeldor: "טרומפלדור (מעגלים)" };
+  /** An online match's stage as the game reports it (online_stage.stage). */
+  const STAGES = { Searching: "מחפש יריב", WaitingForOpponent: "מחכה ליריב", Found: "נמצא יריב", Connecting: "מתחבר",
+    Lobby: "בלובי", Countdown: "ספירה לאחור", OnCourt: "עולה למגרש", InMatch: "במשחק", Held: "מחכה לחיבור" };
+  /** One connected person's activity, said fully: "אונליין · פוצ׳יוולי · האצטדיון · במשחק". */
+  function personActivity(p) {
+    if (p.activity === "online") {
+      const what = p.online_mode === "circle" ? "מעגלים" : p.online_mode === "footvolley" ? "פוצ׳יוולי" : null;
+      const where = p.detail ? (ONLINE_VENUES[p.detail] || p.detail).replace(" (מעגלים)", "") : null;
+      return ["אונליין", what, where, p.stage ? (STAGES[p.stage] || p.stage) : null].filter(Boolean).join(" · ");
+    }
+    if (p.activity === "circle") return "מעגלים (לבד)";
+    if (p.activity === "footvolley") return p.detail === "Competitive" ? "פוצ׳יוולי · תחרותי (ליגה / אצטדיון / מונדיאל)" : mode("footvolley", p.detail);
+    return activity(p.activity, p.detail);
+  }
   /** What a connected player is doing now (public.admin_live_now: activity + its detail). */
   function activity(a, detail) {
     if (a === "online") return detail ? `משחק אונליין · ${ONLINE_VENUES[detail] || detail}` : "משחק אונליין";
@@ -163,10 +178,11 @@ window.FutchyLabels = (() => {
   const SESSION_BUCKETS = { "0-5": "עד 5 דקות", "5-15": "5 עד 15 דקות", "15-30": "רבע שעה עד חצי שעה",
     "30-60": "חצי שעה עד שעה", "60+": "יותר משעה", unknown: "לא ידוע (נכנסו לפני יותר מ-12 שעות או גרסה ישנה)" };
   const PLATFORMS = { iOS: "אייפון", "iOS-dev": "אייפון · גרסת פיתוח", Android: "אנדרואיד", "Android-dev": "אנדרואיד · גרסת פיתוח",
-    IPhonePlayer: "אייפון", OSXEditor: "מחשב (עורך)", "OSXEditor-dev": "מחשב (עורך)", "?": "לא ידוע" };
+    IPhonePlayer: "אייפון", OSXEditor: "מחשב (עורך)", "OSXEditor-dev": "מחשב (עורך)", "LinuxServer-dev": "שרת בדיקות (בוט של הצוות)",
+    "?": "לא ידוע" };
   const platform = (p) => PLATFORMS[p] || p || "לא ידוע";
   const ENVS = { production: "חנות", testflight: "בדיקה (TestFlight)", dev: "פיתוח (הצוות)",
-    "?": "לא ידוע (גרסה ישנה)" };
+    "?": "כנראה חנות (לא מסומן)" };
   const env = (e) => ENVS[e] || e || ENVS["?"];
   /** The store (Apple's storefront, 3 letters) -> the country's name. */
   const STOREFRONTS = { ISR: "IL", USA: "US", BRA: "BR", PRT: "PT", FRA: "FR", ESP: "ES", ARG: "AR", DEU: "DE", GBR: "GB", ITA: "IT",
@@ -211,6 +227,6 @@ window.FutchyLabels = (() => {
   }
 
   return { product, source, item, groupBy, event, screen: (s) => SCREENS[s] || s || "לא ידוע", shop: (s) => SHOPS[s] || s || "לא ידוע",
-           progress: (t) => PROGRESS[t] || t || "לא ידוע", mode, ended, activity,
+           progress: (t) => PROGRESS[t] || t || "לא ידוע", mode, ended, activity, personActivity,
            sessionBucket: (b) => SESSION_BUCKETS[b] || b, platform, env, country, flag, device, os, venue: (v) => VENUES[v] || v };
 })();

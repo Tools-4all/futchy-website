@@ -85,3 +85,10 @@ td:first-child { min-width: 104px; }
   .chip { white-space: nowrap; }
   .kv__v { font-size: 20px; }
 }
+
+/* /admin/live: one row per connected person - each person on one line (the table swipes sideways on a phone), and taller
+   than the other tables' 360 px so a busy minute shows ~15 people before it scrolls */
+.people .scroll { max-height: 640px; }
+.people td { white-space: nowrap; }
+.people td .raw { white-space: nowrap; }
+.grid > .card.people { grid-column: 1 / -1; }

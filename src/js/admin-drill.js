@@ -469,6 +469,46 @@ function goDay(target) {
 // /admin/live
 // ================================================================================================================
 
+// One row per connected person (Chen, 2026-11-30), with chips that keep only one kind of activity (kept across refreshes).
+const PEOPLE_FILTERS = [
+  { key: "all", label: "הכל", test: () => true },
+  { key: "online", label: "אונליין", test: p => p.activity === "online" },
+  { key: "game", label: "משחק לבד", test: p => p.activity === "footvolley" || p.activity === "circle" },
+  { key: "beach", label: "חוף חופשי", test: p => p.activity === "beach" },
+  { key: "menus", label: "תפריטים", test: p => p.activity === "screen" },
+  { key: "other", label: "אחר", test: p => p.activity === "unknown" || p.activity === "left" }];
+let peopleFilter = "all";
+const ENV_SHORT = { production: "חנות", testflight: "TestFlight", dev: "פיתוח", "?": "כנראה חנות" };
+
+function peopleCard(d) {
+  const all = d.people || [];
+  const f = PEOPLE_FILTERS.find(x => x.key === peopleFilter) || PEOPLE_FILTERS[0];
+  const people = all.filter(f.test);
+  const more = (d.people_total || 0) > all.length ? ` · מוצגים ${num(all.length)} מתוך ${num(d.people_total)}` : "";
+  const who = (p) => p.username || (p.signed_in ? "מחובר לחשבון" : "אורח");
+  const whoRaw = (p) => [p.level ? `רמה ${p.level}` : null, p.new ? "חדש היום" : null].filter(Boolean).join(" · ") || null;
+  const card = table("מי מחובר עכשיו", `כל שחקן בשורה · אונליין קודם, אחר כך משחק, חוף ותפריטים · מתעדכן כל 30 שניות${more}`, [
+    { label: "שחקן", get: who, raw: whoRaw },
+    { label: "מה עושה עכשיו", short: "מה עושה", get: r => L.personActivity(r) },
+    { label: "כמה זמן בפנים", short: "בפנים", get: r => r.session_seconds, fmt: duration, num: true,
+      raw: r => r.session_known ? null : "לפחות" },
+    { label: "מדינה", get: r => countryName(r.country), raw: r => r.country === "?" ? null : r.country },
+    { label: "טלפון", get: r => r.platform === "LinuxServer-dev" ? L.platform(r.platform) : L.device(r.device), raw: r => L.os(r.os) },
+    { label: "גרסה", get: r => version(r.app_version, r.build), raw: r => ENV_SHORT[r.env] || r.env }],
+    people, { wide: true, empty: all.length ? "אין כרגע שחקנים בסוג הזה." : "אף אחד לא מחובר עכשיו." });
+  const chips = el("div", "chips");
+  for (const x of PEOPLE_FILTERS) {
+    const n = all.filter(x.test).length;
+    const b = el("button", "chip", `${x.label} · ${num(n)}`);
+    b.type = "button"; b.setAttribute("aria-pressed", String(x.key === f.key));
+    b.addEventListener("click", () => { peopleFilter = x.key; if (live) drawLive(live); });
+    chips.append(b);
+  }
+  card.querySelector(".sub").after(chips);
+  card.classList.add("people");
+  return card;
+}
+
 let live = null;
 const MINUTES = [{ key: "players", label: "מחוברים", cls: "s-ios" }];
 
@@ -496,6 +536,7 @@ function drawLive(d) {
   const rawOf = (r) => r.raws.length === 1 ? r.raws[0].value : `${r.raws.length} גרסאות: ${r.raws.slice(0, 3).map(x => x.value).join(", ")}${r.raws.length > 3 ? "…" : ""}`;
   const known = d.session_lengths.filter(b => b.bucket !== "unknown" || b.players > 0);
   $("tables").replaceChildren(
+    peopleCard(d),
     table("מה עושים עכשיו", "לפי האירועים האחרונים של כל שחקן · משך = מתחילת הכניסה הנוכחית", [
       { label: "פעילות", get: r => L.activity(r.activity, r.detail), raw: r => r.detail || null },
       { label: "שחקנים", get: r => r.players, num: true, bar: true },
