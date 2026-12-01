@@ -69,10 +69,10 @@ h1, h2, h3, p, figure { margin: 0; }
   text-transform: uppercase; color: var(--sand); opacity: .85;
 }
 .nav a:hover { opacity: 1; color: var(--aqua); }
-.site-header .cta { margin-left: auto; }
+.site-header .stores { margin-left: auto; }
 @media (min-width: 860px) {
   .nav { display: flex; }
-  .site-header .cta { margin-left: 8px; }
+  .site-header .stores { margin-left: 8px; }
 }
 
 /* ---------- CTA (App Store) ---------- */
@@ -98,6 +98,28 @@ h1, h2, h3, p, figure { margin: 0; }
 .cta--hero .cta__big, .cta--final .cta__big { font-size: 2rem; }
 .cta--hero .cta__small, .cta--final .cta__small { font-size: .7rem; }
 .cta[data-cta-pending] { cursor: default; }
+
+/* ---------- both stores side by side (App Store + Google Play) ---------- */
+/* Google Play's official badge, unmodified: the PNG carries its own clear space (transparent), so the gap is small and
+   the black badge (about two thirds of the image's height) matches the App Store button's height. */
+.stores { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.final .stores { justify-content: center; }
+.gplay { display: inline-block; flex: none; line-height: 0; border-radius: 14px; transition: transform .18s ease; -webkit-tap-highlight-color: transparent; }
+.gplay img { display: block; width: auto; height: 112px; }
+@media (hover: hover) { .gplay:hover { transform: translateY(-2px); } }
+.gplay:active { transform: translateY(1px); }
+.gplay--header img { height: 62px; }
+.site-header .stores { flex-wrap: nowrap; gap: 0; }
+@media (max-width: 420px) {
+  .site-header__in { gap: 12px; }
+  .brand { width: 76px; }
+  .cta--header { padding: 5px 10px 6px; }
+  .cta--header .cta__big { font-size: .95rem; }
+  .gplay--header img { height: 54px; }
+  .gplay--hero img, .gplay--final img { height: 104px; }
+  /* stacked under the App Store button: the black badge's edge lines up with it (the clear space stays in the image) */
+  .stores--hero .gplay { margin-left: -16px; }
+}
 
 /* ---------- hero ---------- */
 .hero {
@@ -277,8 +299,8 @@ h1, h2, h3, p, figure { margin: 0; }
 }
 
 /* home: the hero already carries the logo and CTA, so the header shows them only after scrolling */
-.home .site-header .brand, .home .site-header .cta { transition: opacity .3s, visibility .3s; }
-.home .site-header:not(.is-solid) .brand, .home .site-header:not(.is-solid) .cta { opacity: 0; visibility: hidden; }
+.home .site-header .brand, .home .site-header .stores { transition: opacity .3s, visibility .3s; }
+.home .site-header:not(.is-solid) .brand, .home .site-header:not(.is-solid) .stores { opacity: 0; visibility: hidden; }
 
 /* phone hero: the whole kick fits in the top of the screen, copy sits below it */
 @media (max-width: 720px) {

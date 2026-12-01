@@ -315,6 +315,48 @@ function drawDaily() {
   });
 }
 
+// Android against iPhone (Chen, 2026-12-01, the Play launch): a real table, every platform from the same rows as the chart
+// (analytics.installs.platform: "iOS", "Android"; anything else - dev builds, the team's test bots - apart, so the totals
+// add up to the installs tile). All time also counts the App Store downloads before analytics (iPhone, the * line).
+function platformTables(d) {
+  const zero = () => ({ ios: 0, android: 0, other: 0 });
+  const byDay = new Map();
+  for (const c of d.cells) {
+    const r = byDay.get(c.day) || zero();
+    r[platKey(c.platform)] += c.installs;
+    byDay.set(c.day, r);
+  }
+  const span = Math.min(30, d.days);
+  const sumSince = (back) => {
+    const t = zero();
+    for (const [day, r] of byDay) if (day > addDays(d.today, -back)) { t.ios += r.ios; t.android += r.android; t.other += r.other; }
+    return t;
+  };
+  const all = zero();
+  for (const p of d.platforms) all[platKey(p.value)] += p.total;
+  all.ios += d.totals.pre_analytics_estimate || 0;
+  const summary = [
+    { label: "היום", ...sumSince(1) },
+    { label: "7 הימים האחרונים", ...sumSince(7) },
+    { label: `${span} הימים האחרונים`, ...sumSince(span) },
+    { label: "מאז ומעולם*", ...all }];
+  const days = [];
+  for (let k = 0; k < span; k++) { const day = addDays(d.today, -k); days.push({ day, ...(byDay.get(day) || zero()) }); }
+  const total = r => r.ios + r.android + r.other;
+  const androidShare = r => (r.ios + r.android) ? 100 * r.android / (r.ios + r.android) : null;
+  const cols = (first) => [first,
+    { label: "אייפון", get: r => r.ios, num: true },
+    { label: "אנדרואיד", get: r => r.android, num: true, bar: true },
+    { label: "חלק אנדרואיד", short: "% אנדר׳", get: androidShare, fmt: pct, num: true },
+    { label: "פיתוח / בוטים", short: "פיתוח", get: r => r.other, num: true, wideOnly: true },
+    { label: "סך הכול", get: total, num: true }];
+  return [
+    table("הורדות: אנדרואיד מול אייפון", "התקנות חדשות לפי סוג הטלפון · כל המדינות · ימים לפי שעון ישראל · * כולל ההורדות מה-App Store לפני המדידה",
+          cols({ label: "", get: r => r.label }), summary, { wide: true }),
+    table(`לפי יום · ${span} הימים האחרונים`, "החדש למעלה",
+          cols({ label: "יום", get: r => shortDate(r.day), raw: r => r.day === d.today ? "היום" : null }), days, { wide: true, empty: "אין התקנות בתקופה הזאת." })];
+}
+
 function drawInstallTables(d) {
   const per = `ב-${d.days} הימים`;
   const os = L.groupBy(d.os, r => L.os(r.value), ["total", "period"]).sort((a, b) => b.total - a.total);
@@ -322,6 +364,7 @@ function drawInstallTables(d) {
   const cohorts = [...d.cohorts].reverse().slice(0, 21);
   const first = d.first_versions.map(v => ({ ...v, label: version(v.app_version, v.build_number) }));
   $("tables").replaceChildren(
+    ...platformTables(d),
     table("מדינות", `כל ההתקנות שנמדדו · לחיצה על מדינה מסננת את הגרף · לפי הגדרת האזור בטלפון`, [
       { label: "מדינה", get: r => countryName(r.country), raw: r => r.country === "?" ? null : r.country },
       { label: "סך הכול", get: r => r.total, num: true, bar: true },

@@ -14,8 +14,8 @@ const dist = join(root, "dist");
 const PAGES = [
   {
     file: "index.html", out: "index.html", path: "/", index: true, lastmod: "2026-10-21",
-    title: "FUTCHY — Own the beach. Beach footvolley for iPhone",
-    description: "FUTCHY is a mobile beach footvolley game for iPhone: circles, footvolley and competition on the sand.",
+    title: "FUTCHY — Own the beach. Beach footvolley for iPhone and Android",
+    description: "FUTCHY is a mobile beach footvolley game for iPhone and Android: circles, footvolley and competition on the sand.",
   },
   {
     file: "privacy.html", out: "privacy.html", path: "/privacy", index: true, lastmod: "2026-11-04",
@@ -144,12 +144,24 @@ export function build() {
     return `<div class="slot" data-slot="${name}"><span class="slot__badge">Asset slot · ${name} screenshot needed</span></div>`;
   }
 
-  function cta(variant) {
+  function appStore(variant) {
     const inner = '<span class="cta__small">Download on the</span><span class="cta__big">App Store</span>';
     if (cfg.appStoreUrl) {
       return `<a class="cta cta--${variant}" href="${esc(cfg.appStoreUrl)}" rel="noopener">${inner}</a>`;
     }
     return `<button type="button" class="cta cta--${variant}" data-cta-pending aria-disabled="true" aria-describedby="cta-note">${inner}</button>`;
+  }
+
+  // Google Play's own badge, unmodified (its guidelines: the official artwork, at least its clear space around it), the
+  // page's language in the link's hl (the site is English).
+  function googlePlay(variant) {
+    if (!cfg.googlePlayUrl) return "";
+    return `<a class="gplay gplay--${variant}" href="${esc(cfg.googlePlayUrl)}" rel="noopener"><img src="/img/google-play-badge-en.png" width="646" height="250" alt="Get it on Google Play" decoding="async"></a>`;
+  }
+
+  // Every download place shows both stores side by side.
+  function cta(variant) {
+    return `<div class="stores stores--${variant}">${appStore(variant)}${googlePlay(variant)}</div>`;
   }
 
   function trailer() {
