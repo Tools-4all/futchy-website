@@ -407,7 +407,7 @@ function drawInstallTables(d) {
     table("מכשירים", null, [
       { label: "דגם", get: r => L.device(r.value), raw: r => r.value },
       { label: "סך הכול", get: r => r.total, num: true, bar: true },
-      { label: per, get: r => r.period, num: true }], d.devices),
+      { label: per, get: r => r.period, num: true }], d.devices.filter(r => L.store.device(r.value))),
     table("גרסת מערכת", null, [
       { label: "מערכת", get: r => r.label, raw: rawOf },
       { label: "סך הכול", get: r => r.total, num: true, bar: true },

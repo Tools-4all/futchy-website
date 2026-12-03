@@ -326,7 +326,7 @@ function renderTables(d) {
       { label: "התקנות", get: r => r.installs, num: true, bar: true }], d.countries),
     table("מכשירים", null, [
       { label: "דגם", get: r => L.device(r.value), raw: r => r.value },
-      { label: "התקנות", get: r => r.installs, num: true, bar: true }], d.devices),
+      { label: "התקנות", get: r => r.installs, num: true, bar: true }], (d.devices || []).filter(r => L.store.device(r.value))),
     table("גרסת מערכת", null, [
       { label: "מערכת", get: r => r.label, raw: r => rawOf(r, "value") },
       { label: "התקנות", get: r => r.installs, num: true, bar: true }], os),
