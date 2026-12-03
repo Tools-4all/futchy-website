@@ -519,7 +519,7 @@ function goDay(target) {
   if (!target) return;
   if (dayInfo) target = target < dayInfo.min_day ? dayInfo.min_day : target > dayInfo.today ? dayInfo.today : target;
   history.replaceState(null, "", `${location.pathname}${location.search}${target === dayInfo?.today ? "" : `#day=${target}`}`);
-  load("admin_played_day", { p_day: target }, drawDay);
+  load("admin_played_day", { p_day: target, p_store: L.store.server }, drawDay);
 }
 
 // ================================================================================================================
@@ -711,6 +711,6 @@ addEventListener("resize", () => {
     $("to-today").addEventListener("click", () => dayInfo && goDay(dayInfo.today));
     $("day").addEventListener("change", (e) => goDay(e.target.value));
     const m = /day=(\d{4}-\d{2}-\d{2})/.exec(location.hash);
-    await load("admin_played_day", m ? { p_day: m[1] } : {}, drawDay);
+    await load("admin_played_day", m ? { p_day: m[1], p_store: L.store.server } : { p_store: L.store.server }, drawDay);
   }
 })();
