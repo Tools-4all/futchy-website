@@ -184,6 +184,55 @@ window.FutchyLabels = (() => {
   const ENVS = { production: "חנות", testflight: "בדיקה (TestFlight)", dev: "פיתוח (הצוות)",
     "?": "כנראה חנות (לא מסומן)" };
   const env = (e) => ENVS[e] || e || ENVS["?"];
+
+  // ---- the versions in the stores (Chen, 2026-12-03) ------------------------------------------------------------------
+  // ONLY these appear on the admin pages - every other version (1.0, the team's 1.0.4/1.0.5 dev builds, the test bots,
+  // TestFlight copies) and Google Play's test devices are left out of every list, and the counts beside the lists follow.
+  // ONE constant: change it here and nowhere else.
+  //   versions: version -> its store builds (the build number the game reports), or null = any build (1.0.1 and 1.0.2
+  //     report none). "" = no build number: Android never sends one, so "" keeps Android's copies of that version (Play
+  //     has 1.0.2 now, 1.0.3 from 2026-12-03); a row that says it is an iPhone still needs a listed build. 1.0.3 on iPhone
+  //     is only build 31 in the App Store - its earlier builds (TestFlight, some marked "production", and the build-less
+  //     pre-release copies of 10-25.11) stay out. The next store version is one line here.
+  //   testDevices: device models that are store test machines, whatever their version (Google Play's pre-launch
+  //     emulators report "Google sdk_gphone64_arm64", US, env production, no build).
+  const STORE = {
+    versions: { "1.0.1": null, "1.0.2": null, "1.0.3": ["31", ""] },
+    testDevices: [/sdk_gphone/i, /emulator/i],
+  };
+  const STORE_VERSIONS = Object.keys(STORE.versions);
+  // From the store: env "production". 1.0.1 and 1.0.2 send no env at all ("?" / empty) - those are store copies too; a
+  // version with listed builds (1.0.3 on) always reports its env, so there no env means a pre-release copy.
+  const noEnv = (e) => e === null || e === undefined || e === "" || e === "?";
+  const storeEnv = (e, v) => e === "production" || (noEnv(e) && (v === undefined || !storeVersion(v) || STORE.versions[v] === null));
+  // The phones the stores sell to; "iOS-dev", "Android-dev", "LinuxServer-dev" (the team's bots) and the like are not.
+  const storePlatform = (p) => p === "iOS" || p === "Android";
+  const storeVersion = (v) => Object.prototype.hasOwnProperty.call(STORE.versions, v);
+  /** A version and build from the store; build undefined = a row that has no build (then the version decides). An empty
+   *  build is Android's; on a row that says iPhone it does not count. */
+  const storeBuild = (v, b, platform) => storeVersion(v) && (b === undefined || STORE.versions[v] === null
+    || (STORE.versions[v].includes(b ?? "") && !((b ?? "") === "" && /^iOS/.test(platform || ""))));
+  /** A real phone, not a store's test machine (a device model; empty / unknown counts as real). */
+  const storeDevice = (d) => !STORE.testDevices.some(re => re.test(String(d ?? "")));
+  const buildOf = (r) => r.build_number !== undefined ? r.build_number : r.build;
+  const deviceOf = (r) => r.device !== undefined ? r.device : r.device_model;
+  /** A row or a person from the store: every field it has (app_version + build, env, platform, device) must say so. */
+  const fromStore = (r) => (r.app_version === undefined || storeBuild(r.app_version, buildOf(r), r.platform)) && (r.env === undefined || storeEnv(r.env, r.app_version))
+                        && (r.platform === undefined || storePlatform(r.platform)) && storeDevice(deviceOf(r));
+  /** Rows -> one row per store version (its store builds and envs together), the counts in `keys` summed, the newest version
+   *  first. ver(row) reads the version (app_version by default); rows of other builds or envs are left out. */
+  function byStoreVersion(rows, keys, ver = (r) => r.app_version) {
+    const out = new Map();
+    for (const r of rows || []) {
+      const v = ver(r);
+      if (!storeBuild(v, buildOf(r), r.platform) || (r.env !== undefined && !storeEnv(r.env, v)) || !storeDevice(deviceOf(r))) continue;
+      if (!out.has(v)) out.set(v, { app_version: v, value: v, ...Object.fromEntries(keys.map(k => [k, 0])) });
+      for (const k of keys) out.get(v)[k] += +r[k] || 0;
+    }
+    return [...STORE_VERSIONS].reverse().filter(v => out.has(v)).map(v => out.get(v));
+  }
+  const store = { map: STORE.versions, server: { versions: STORE.versions, test_devices: STORE.testDevices.map(re => re.source) }, versions: STORE_VERSIONS, version: storeVersion, build: storeBuild, env: storeEnv, platform: storePlatform, device: storeDevice,
+                  is: fromStore, byVersion: byStoreVersion, text: `\u2066${STORE_VERSIONS.join(" · ")}\u2069` };   // kept left-to-right in Hebrew
   /** The store (Apple's storefront, 3 letters) -> the country's name. */
   const STOREFRONTS = { ISR: "IL", USA: "US", BRA: "BR", PRT: "PT", FRA: "FR", ESP: "ES", ARG: "AR", DEU: "DE", GBR: "GB", ITA: "IT",
     MEX: "MX", CAN: "CA", AUS: "AU", NLD: "NL", RUS: "RU", UKR: "UA" };
@@ -228,5 +277,5 @@ window.FutchyLabels = (() => {
 
   return { product, source, item, groupBy, event, screen: (s) => SCREENS[s] || s || "לא ידוע", shop: (s) => SHOPS[s] || s || "לא ידוע",
            progress: (t) => PROGRESS[t] || t || "לא ידוע", mode, ended, activity, personActivity,
-           sessionBucket: (b) => SESSION_BUCKETS[b] || b, platform, env, country, flag, device, os, venue: (v) => VENUES[v] || v };
+           sessionBucket: (b) => SESSION_BUCKETS[b] || b, platform, env, store, country, flag, device, os, venue: (v) => VENUES[v] || v };
 })();

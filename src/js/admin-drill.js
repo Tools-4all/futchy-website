@@ -236,12 +236,26 @@ function stacked(box, rows, series, opts) {
 // ================================================================================================================
 
 let days = 30, filter = "", inst = null;
-const PLAT = [{ key: "ios", label: "אייפון", cls: "s-ios" }, { key: "android", label: "אנדרואיד", cls: "s-android" },
-              { key: "other", label: "גרסת פיתוח / אחר", cls: "s-other" }];
+const PLAT = [{ key: "ios", label: "אייפון", cls: "s-ios" }, { key: "android", label: "אנדרואיד", cls: "s-android" }];
 const platKey = (p) => p === "iOS" ? "ios" : p === "Android" ? "android" : "other";
 
-function drawInstalls(d) {
-  inst = d;
+// Only the stores' phones (Chen, 2026-12-03: only the store versions on the admin pages): the team's dev builds and test
+// bots (LinuxServer-dev, iOS-dev, WindowsPlayer-dev...) leave every number on this page. The server counts them in its
+// totals, so the tiles are counted again here from the per-day rows (cells) and the per-phone totals (platforms).
+function storeInstalls(d) {
+  const cells = d.cells.filter(c => L.store.platform(c.platform));
+  const off = d.platforms.filter(p => !L.store.platform(p.value));
+  const offTotal = off.reduce((s, p) => s + (+p.total || 0), 0), offPeriod = off.reduce((s, p) => s + (+p.period || 0), 0);
+  const sum = (test) => cells.reduce((s, c) => s + (test(c.day) ? c.installs : 0), 0);
+  const t = { ...d.totals, installs_total: d.totals.installs_total - offTotal, tracked_total: d.totals.tracked_total - offTotal,
+              period: d.totals.period - offPeriod };
+  const r = { ...d.recent, today: sum(x => x === d.today), yesterday: sum(x => x === addDays(d.today, -1)),
+              last_7: sum(x => x > addDays(d.today, -7)), prev_7: sum(x => x <= addDays(d.today, -7) && x > addDays(d.today, -14)) };
+  return { ...d, cells, totals: t, recent: r, platforms: d.platforms.filter(p => L.store.platform(p.value)) };
+}
+
+function drawInstalls(raw) {
+  const d = inst = storeInstalls(raw);
   const t = d.totals, r = d.recent;
   const wk = r.prev_7 > 0 ? 100 * (r.last_7 - r.prev_7) / r.prev_7 : null;
   $("tiles").replaceChildren(
@@ -253,7 +267,7 @@ function drawInstalls(d) {
     tile("חזרו למחרת", pct(share(r.d1, r.d1_base)), `${num(r.d1)} מתוך ${num(r.d1_base)} שעבר להן יום`, { meter: share(r.d1, r.d1_base), hint: "שיחקו שוב ביום שאחרי יום ההתקנה (D1)" }),
     tile("חזרו אחרי שבוע", pct(share(r.d7, r.d7_base)), `${num(r.d7)} מתוך ${num(r.d7_base)} שעבר להן שבוע`, { meter: share(r.d7, r.d7_base), hint: "שיחקו ביום השביעי אחרי ההתקנה (D7)" }),
     tile("חזרו ביום אחר", pct(share(r.returned, t.period)), `${num(r.returned)} התקנות שנראו גם אחרי יום ההתקנה`, { meter: share(r.returned, t.period) }));
-  $("estimate").textContent = `* הסך הכול כולל כ-${num(t.pre_analytics_estimate)} הורדות מה-App Store בין 24 ל-27.10.2026, לפני שהמשחק התחיל למדוד. הן לא מופיעות בפירוט לפי יום, מדינה או מכשיר. ימים לפי שעון ישראל.`;
+  $("estimate").textContent = `* הסך הכול כולל כ-${num(t.pre_analytics_estimate)} הורדות מה-App Store בין 24 ל-27.10.2026, לפני שהמשחק התחיל למדוד. הן לא מופיעות בפירוט לפי יום, מדינה או מכשיר. ימים לפי שעון ישראל. רק אייפון ואנדרואיד מהחנויות (${L.store.text}): בלי גרסאות הפיתוח והבוטים של הצוות.`;
 
   // the country filter: a select with every country, chips for the biggest
   const countries = d.countries.filter(c => c.period > 0);
@@ -286,7 +300,7 @@ $("country")?.addEventListener("change", (e) => setFilter(e.target.value));
 function drawDaily() {
   const d = inst;
   const byDay = new Map();
-  for (let k = 0; k < d.days; k++) { const day = addDays(d.first_day, k); byDay.set(day, { day, ios: 0, android: 0, other: 0, signed: 0 }); }
+  for (let k = 0; k < d.days; k++) { const day = addDays(d.first_day, k); byDay.set(day, { day, ios: 0, android: 0, signed: 0 }); }
   for (const c of d.cells) {
     if (filter && c.country !== filter) continue;
     const r = byDay.get(c.day);
@@ -296,18 +310,17 @@ function drawDaily() {
   }
   const cohorts = new Map(d.cohorts.map(c => [c.day, c]));
   const rows = [...byDay.values()];
-  const sum = rows.reduce((s, r) => s + r.ios + r.android + r.other, 0);
+  const sum = rows.reduce((s, r) => s + r.ios + r.android, 0);
   $("daily-sub").textContent = `${filter ? countryName(filter) : "כל המדינות"} · ${num(sum)} התקנות ב-${d.days} ימים · לפי יום בשעון ישראל`;
   legend($("legend"), PLAT);
   stacked($("daily"), rows, PLAT, {
     aria: "התקנות חדשות בכל יום", height: 260, every: d.days > 40 ? 10 : 5, label: (r) => shortDate(r.day),
     mark: (r) => r.day === d.today,
     tip: (r) => {
-      const n = r.ios + r.android + r.other, c = cohorts.get(r.day);
+      const n = r.ios + r.android, c = cohorts.get(r.day);
       const lines = [longDate(r.day), `${num(n)} התקנות`];
       if (r.ios) lines.push(`אייפון ${num(r.ios)}`);
       if (r.android) lines.push(`אנדרואיד ${num(r.android)}`);
-      if (r.other) lines.push(`פיתוח / אחר ${num(r.other)}`);
       if (n) lines.push(`מחוברים לחשבון ${pct(share(r.signed, n))}`);
       if (!filter && c?.d1_base) lines.push(`חזרו למחרת ${pct(share(c.d1, c.d1_base))}`);
       return lines;
@@ -315,11 +328,11 @@ function drawDaily() {
   });
 }
 
-// Android against iPhone (Chen, 2026-12-01, the Play launch): a real table, every platform from the same rows as the chart
-// (analytics.installs.platform: "iOS", "Android"; anything else - dev builds, the team's test bots - apart, so the totals
-// add up to the installs tile). All time also counts the App Store downloads before analytics (iPhone, the * line).
+// Android against iPhone (Chen, 2026-12-01, the Play launch): a real table, from the same rows as the chart
+// (analytics.installs.platform "iOS" / "Android" - the dev builds and the team's test bots are already out, storeInstalls),
+// so the totals add up to the installs tile. All time also counts the App Store downloads before analytics (iPhone, the * line).
 function platformTables(d) {
-  const zero = () => ({ ios: 0, android: 0, other: 0 });
+  const zero = () => ({ ios: 0, android: 0 });
   const byDay = new Map();
   for (const c of d.cells) {
     const r = byDay.get(c.day) || zero();
@@ -329,7 +342,7 @@ function platformTables(d) {
   const span = Math.min(30, d.days);
   const sumSince = (back) => {
     const t = zero();
-    for (const [day, r] of byDay) if (day > addDays(d.today, -back)) { t.ios += r.ios; t.android += r.android; t.other += r.other; }
+    for (const [day, r] of byDay) if (day > addDays(d.today, -back)) { t.ios += r.ios; t.android += r.android; }
     return t;
   };
   const all = zero();
@@ -342,13 +355,12 @@ function platformTables(d) {
     { label: "מאז ומעולם*", ...all }];
   const days = [];
   for (let k = 0; k < span; k++) { const day = addDays(d.today, -k); days.push({ day, ...(byDay.get(day) || zero()) }); }
-  const total = r => r.ios + r.android + r.other;
+  const total = r => r.ios + r.android;
   const androidShare = r => (r.ios + r.android) ? 100 * r.android / (r.ios + r.android) : null;
   const cols = (first) => [first,
     { label: "אייפון", get: r => r.ios, num: true },
     { label: "אנדרואיד", get: r => r.android, num: true, bar: true },
     { label: "חלק אנדרואיד", short: "% אנדר׳", get: androidShare, fmt: pct, num: true },
-    { label: "פיתוח / בוטים", short: "פיתוח", get: r => r.other, num: true, wideOnly: true },
     { label: "סך הכול", get: total, num: true }];
   return [
     table("הורדות: אנדרואיד מול אייפון", "התקנות חדשות לפי סוג הטלפון · כל המדינות · ימים לפי שעון ישראל · * כולל ההורדות מה-App Store לפני המדידה",
@@ -362,7 +374,9 @@ function drawInstallTables(d) {
   const os = L.groupBy(d.os, r => L.os(r.value), ["total", "period"]).sort((a, b) => b.total - a.total);
   const rawOf = (r) => r.raws.length === 1 ? r.raws[0].value : `${r.raws.length} גרסאות: ${r.raws.slice(0, 3).map(x => x.value).join(", ")}${r.raws.length > 3 ? "…" : ""}`;
   const cohorts = [...d.cohorts].reverse().slice(0, 21);
-  const first = d.first_versions.map(v => ({ ...v, label: version(v.app_version, v.build_number) }));
+  // the store's versions only, their builds together (first_versions has an env per row: TestFlight and dev copies leave)
+  const first = L.store.byVersion(d.first_versions, ["installs"]);
+  const current = L.store.byVersion(d.versions, ["total", "period"], r => r.value);
   $("tables").replaceChildren(
     ...platformTables(d),
     table("מדינות", `כל ההתקנות שנמדדו · לחיצה על מדינה מסננת את הגרף · לפי הגדרת האזור בטלפון`, [
@@ -383,18 +397,17 @@ function drawInstallTables(d) {
       { label: "סוג", get: r => L.platform(r.value), raw: r => r.value },
       { label: "סך הכול", get: r => r.total, num: true, bar: true },
       { label: per, get: r => r.period, num: true }], d.platforms),
-    table("הגרסה שבה התקינו", `${per} · מאיפה הורידו: חנות, בדיקה או פיתוח`, [
-      { label: "גרסה", get: r => r.label },
-      { label: "מאיפה", get: r => L.env(r.env) },
+    table("הגרסה שבה התקינו", `${per} · מהחנות בלבד`, [
+      { label: "גרסה", get: r => r.app_version },
       { label: "התקנות", get: r => r.installs, num: true, bar: true }], first),
-    table("הגרסה שיש להם עכשיו", "הגרסה האחרונה שכל התקנה דיווחה", [
-      { label: "גרסה", get: r => r.value === "?" ? "לא ידוע" : r.value },
+    table("הגרסה שיש להם עכשיו", "הגרסה האחרונה שכל התקנה דיווחה · רק הגרסאות שבחנות", [
+      { label: "גרסה", get: r => r.value },
       { label: "סך הכול", get: r => r.total, num: true, bar: true },
-      { label: per, get: r => r.period, num: true }], d.versions),
+      { label: per, get: r => r.period, num: true }], current),
     table("מכשירים", null, [
       { label: "דגם", get: r => L.device(r.value), raw: r => r.value },
       { label: "סך הכול", get: r => r.total, num: true, bar: true },
-      { label: per, get: r => r.period, num: true }], d.devices),
+      { label: per, get: r => r.period, num: true }], d.devices.filter(r => L.store.device(r.value))),
     table("גרסת מערכת", null, [
       { label: "מערכת", get: r => r.label, raw: rawOf },
       { label: "סך הכול", get: r => r.total, num: true, bar: true },
@@ -476,13 +489,13 @@ function drawDayTables(d) {
     table("סוג טלפון", null, [
       { label: "סוג", get: r => L.platform(r.value), raw: r => r.value },
       { label: "שחקנים", get: r => r.players, num: true, bar: true },
-      { label: "חדשים", get: r => r.new, num: true }], d.platforms),
-    table("גרסאות", null, [
-      { label: "גרסה", get: r => version(r.app_version, r.build_number) },
-      { label: "שחקנים", get: r => r.players, num: true, bar: true }], d.versions),
-    table("מאיפה הורידו", "חנות, בדיקה (TestFlight) או פיתוח", [
+      { label: "חדשים", get: r => r.new, num: true }], d.platforms.filter(r => L.store.platform(r.value))),
+    table("גרסאות", `רק הגרסאות שבחנות: ${L.store.text}`, [
+      { label: "גרסה", get: r => r.app_version },
+      { label: "שחקנים", get: r => r.players, num: true, bar: true }], L.store.byVersion(d.versions, ["players"])),
+    table("מאיפה הורידו", "מהחנות בלבד · גרסאות ישנות לא מסמנות מאיפה", [
       { label: "", get: r => L.env(r.value) },
-      { label: "שחקנים", get: r => r.players, num: true, bar: true }], d.envs),
+      { label: "שחקנים", get: r => r.players, num: true, bar: true }], d.envs.filter(r => L.store.env(r.value))),
     table("מסכים", null, [
       { label: "מסך", get: r => L.screen(r.screen), raw: r => r.screen },
       { label: "כניסות", get: r => r.views, num: true, bar: true },
@@ -506,7 +519,7 @@ function goDay(target) {
   if (!target) return;
   if (dayInfo) target = target < dayInfo.min_day ? dayInfo.min_day : target > dayInfo.today ? dayInfo.today : target;
   history.replaceState(null, "", `${location.pathname}${location.search}${target === dayInfo?.today ? "" : `#day=${target}`}`);
-  load("admin_played_day", { p_day: target }, drawDay);
+  load("admin_played_day", { p_day: target, p_store: L.store.server }, drawDay);
 }
 
 // ================================================================================================================
@@ -557,8 +570,59 @@ function peopleCard(d) {
 let live = null;
 const MINUTES = [{ key: "players", label: "מחוברים", cls: "s-ios" }];
 
-function drawLive(d) {
-  live = d;
+// Only the store versions (Chen, 2026-12-03): the server sends one row per connected person (up to 500), so every number
+// on this page is counted again here from the people from the store (L.store) - the tiles, the chips and every card. Only
+// the per-minute chart stays the server's (it has no per-person rows); with more than 500 connected the cards are filtered
+// as they are and the tiles stay the server's.
+function storeLive(d) {
+  const all = d.people || [];
+  const people = all.filter(L.store.is);
+  if ((d.people_total || 0) > all.length) {
+    return { ...d, people, people_total: d.people_total - (all.length - people.length),
+             platforms: d.platforms.filter(r => L.store.platform(r.value)), versions: d.versions.filter(L.store.is),
+             envs: d.envs.filter(r => L.store.env(r.value)) };
+  }
+  // people -> rows of {...fields(p), players, ...extra counts}; fields(p) is an object, or one value (-> {value})
+  const count = (rows, fields, extra = {}) => {
+    const m = new Map();
+    for (const p of rows) {
+      const f = fields(p), row = (f !== null && typeof f === "object") ? f : { value: f }, k = JSON.stringify(row);
+      const o = m.get(k) || m.set(k, { ...row, players: 0, ...Object.fromEntries(Object.keys(extra).map(x => [x, 0])) }).get(k);
+      o.players++;
+      for (const [x, test] of Object.entries(extra)) if (test(p)) o[x]++;
+    }
+    return [...m.values()].sort((a, b) => b.players - a.players);
+  };
+  const known = (rows) => rows.filter(p => p.session_known && p.activity !== "left").map(p => +p.session_seconds).sort((a, b) => a - b);
+  const avg = (xs) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
+  const median = (xs) => { if (!xs.length) return null; const i = (xs.length - 1) / 2; return Math.round((xs[Math.floor(i)] + xs[Math.ceil(i)]) / 2); };
+  const secs = known(people);
+  const totals = { connected: people.length, playing: people.filter(p => p.playing).length, signed_in: people.filter(p => p.signed_in).length,
+    new: people.filter(p => p.new).length, returning: people.filter(p => !p.new).length, online: people.filter(p => p.activity === "online").length,
+    in_game: people.filter(p => ["online", "circle", "footvolley", "beach"].includes(p.activity)).length,
+    avg_session_seconds: avg(secs), median_session_seconds: median(secs), sessions_known: secs.length };
+  // activity + detail: one row each, as the server groups them
+  const acts = new Map();
+  for (const p of people) {
+    const k = `${p.activity}|${p.detail ?? ""}`;
+    const o = acts.get(k) || acts.set(k, { activity: p.activity, detail: p.detail ?? null, players: 0, playing: 0, new: 0, _s: [] }).get(k);
+    o.players++; if (p.playing) o.playing++; if (p.new) o.new++; if (p.session_known) o._s.push(+p.session_seconds);
+  }
+  const activities = [...acts.values()].map(({ _s, ...o }) => ({ ...o, avg_session_seconds: avg(_s) })).sort((a, b) => b.players - a.players);
+  const bucket = (p) => !p.session_known ? "unknown" : p.session_seconds < 300 ? "0-5" : p.session_seconds < 900 ? "5-15"
+                      : p.session_seconds < 1800 ? "15-30" : p.session_seconds < 3600 ? "30-60" : "60+";
+  const lengths = ["0-5", "5-15", "15-30", "30-60", "60+", "unknown"].map(b => ({ bucket: b, players: people.filter(p => p.activity !== "left" && bucket(p) === b).length }));
+  return { ...d, people, people_total: people.length, totals, activities, session_lengths: lengths,
+    countries: count(people, p => ({ country: p.country }), { playing: p => p.playing, signed_in: p => p.signed_in, new: p => p.new }),
+    platforms: count(people, p => p.platform, { new: p => p.new }),
+    os: count(people, p => p.os), devices: count(people, p => p.device).slice(0, 25),
+    versions: count(people, p => ({ app_version: p.app_version, build_number: p.build })),
+    envs: count(people, p => p.env) };
+}
+
+function drawLive(raw) {
+  live = raw;
+  const d = storeLive(raw);
   const t = d.totals;
   const med = clock(t.median_session_seconds), avg = clock(t.avg_session_seconds);
   $("tiles").replaceChildren(
@@ -607,10 +671,10 @@ function drawLive(d) {
     table("מכשירים", null, [
       { label: "דגם", get: r => L.device(r.value), raw: r => r.value },
       { label: "מחוברים", get: r => r.players, num: true, bar: true }], d.devices, { empty: "אף אחד לא מחובר עכשיו." }),
-    table("גרסאות", "גרסה ובילד, כפי שהמשחק דיווח עכשיו", [
-      { label: "גרסה", get: r => version(r.app_version, r.build_number) },
-      { label: "מחוברים", get: r => r.players, num: true, bar: true }], d.versions, { empty: "אף אחד לא מחובר עכשיו." }),
-    table("מאיפה הורידו", "חנות, בדיקה (TestFlight) או פיתוח", [
+    table("גרסאות", `רק הגרסאות שבחנות: ${L.store.text}`, [
+      { label: "גרסה", get: r => r.app_version },
+      { label: "מחוברים", get: r => r.players, num: true, bar: true }], L.store.byVersion(d.versions, ["players"]), { empty: "אף אחד לא מחובר עכשיו." }),
+    table("מאיפה הורידו", "מהחנות בלבד · גרסאות ישנות לא מסמנות מאיפה", [
       { label: "", get: r => L.env(r.value) },
       { label: "מחוברים", get: r => r.players, num: true, bar: true }], d.envs, { empty: "אף אחד לא מחובר עכשיו." }));
 }
@@ -647,6 +711,6 @@ addEventListener("resize", () => {
     $("to-today").addEventListener("click", () => dayInfo && goDay(dayInfo.today));
     $("day").addEventListener("change", (e) => goDay(e.target.value));
     const m = /day=(\d{4}-\d{2}-\d{2})/.exec(location.hash);
-    await load("admin_played_day", m ? { p_day: m[1] } : {}, drawDay);
+    await load("admin_played_day", m ? { p_day: m[1], p_store: L.store.server } : { p_store: L.store.server }, drawDay);
   }
 })();
