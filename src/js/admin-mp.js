@@ -183,6 +183,12 @@ function form(id) {
   for (const [k, v] of new FormData($(id))) { const t = String(v).trim(); if (t) out[k] = t; }
   return out;
 }
+// Only the store's copies (Chen, 2026-12-03: only the store versions 1.0.1 · 1.0.2 · 1.0.3 on the admin pages - online is
+// 1.0.3 and later, and every store copy reports env "production"): TestFlight and the team's dev builds never show here.
+// The server filters (p_env / p_filters.env), so every count on the page is the store's. FutchyLabels.store has the versions.
+const STORE_ENV = "production";
+const storeForm = (id) => ({ ...form(id), env: STORE_ENV });
+const fromStoreEnv = (r) => r.env === null || r.env === undefined || r.env === STORE_ENV;
 function dayStart(v, plusDays = 0) { const d = new Date(v + "T00:00:00"); d.setDate(d.getDate() + plusDays); return d.toISOString(); }
 
 // ---- Overview ---------------------------------------------------------------------------------------------------
@@ -237,7 +243,7 @@ function card(title, sub, body, opts = {}) {
 }
 
 async function loadOverview() {
-  const f = form("f-overview");
+  const f = storeForm("f-overview");
   try {
     const d = await rpc("admin_mp_overview", { p_env: f.env || null, p_build: f.build || null, p_hours: +(f.hours || 24) });
     if (!signedIn || view !== "overview") return;
@@ -282,7 +288,7 @@ async function loadLive() {
     const d = await rpc("admin_mp_live");
     if (!signedIn || view !== "overview") return;
     $("live-stamp").textContent = `עודכן ${clock(d.updated_at)} · חלון ${num(d.window_s)} שנ׳`;
-    const matches = arr(d.matches), only = arr(d.server_only);
+    const matches = arr(d.matches).filter(fromStoreEnv), only = arr(d.server_only);
     const box = $("live");
     box.replaceChildren(
       table([
@@ -311,7 +317,7 @@ async function loadLive() {
 // ---- Matches ----------------------------------------------------------------------------------------------------
 
 function matchFilters() {
-  const f = form("f-matches");
+  const f = storeForm("f-matches");
   if (f.from) f.from = dayStart(f.from); if (f.to) f.to = dayStart(f.to, 1);
   return f;
 }
@@ -649,7 +655,7 @@ function issuesTable(rows, actions = true) {
 
 async function loadIssues(more) {
   const st = state.issues;
-  if (!more) { st.filters = form("f-issues"); st.rows = []; st.next = null; }
+  if (!more) { st.filters = storeForm("f-issues"); st.rows = []; st.next = null; }
   try {
     const d = await rpc("admin_mp_issues", { p_filters: st.filters, p_limit: 50, p_before: more ? st.next : null });
     if (!signedIn) return;
@@ -729,7 +735,7 @@ $("f-issues").addEventListener("submit", (e) => { e.preventDefault(); loadIssues
 
 async function loadReports(more) {
   const st = state.reports;
-  if (!more) { st.filters = form("f-reports"); st.rows = []; st.next = null; }
+  if (!more) { st.filters = storeForm("f-reports"); st.rows = []; st.next = null; }
   try {
     const d = await rpc("admin_mp_reports", { p_filters: st.filters, p_limit: 30, p_before: more ? st.next : null });
     if (!signedIn) return;
@@ -790,7 +796,7 @@ async function loadAlerts(more) {
         : `שליחת מיילים כבויה בהגדרות (${L("alerts.email_enabled")}). ההתראות נרשמות תמיד, עם ${L("email_status = disabled")}.`;
     }
     if (d.ok === false) { $("alerts").replaceChildren(el("p", "notice notice--err", `שגיאה: ${str(d.error)}`)); return; }
-    st.rows = st.rows.concat(arr(d.alerts)); st.next = d.next_before || null;
+    st.rows = st.rows.concat(arr(d.alerts).filter(fromStoreEnv)); st.next = d.next_before || null;
     loaded.alerts = true;
     const h = el("div", "card__head"); h.append(el("h2", null, "התראות"), src("server"));
     $("alerts").replaceChildren(h, el("p", "sub", "מה שסריקת השרת (כל 5 דקות) רשמה, ואיך הלך המייל של כל אחת."),
@@ -814,7 +820,7 @@ async function loadAlerts(more) {
 const PER = [["failures", "כישלונות"], ["disconnects", "ניתוקים"], ["anomalies", "חריגות"], ["crashes", "קריסות"]];
 
 async function loadBuilds() {
-  const f = form("f-builds");
+  const f = storeForm("f-builds");
   try {
     const d = await rpc("admin_mp_builds", { p_env: f.env || null, p_days: +(f.days || 30) });
     if (!signedIn) return;

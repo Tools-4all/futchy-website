@@ -184,6 +184,41 @@ window.FutchyLabels = (() => {
   const ENVS = { production: "חנות", testflight: "בדיקה (TestFlight)", dev: "פיתוח (הצוות)",
     "?": "כנראה חנות (לא מסומן)" };
   const env = (e) => ENVS[e] || e || ENVS["?"];
+
+  // ---- the versions in the stores (Chen, 2026-12-03) ------------------------------------------------------------------
+  // ONLY these appear on the admin pages - every other version (1.0, the team's 1.0.4/1.0.5 dev builds, the test bots,
+  // TestFlight copies, Google Play's test devices) is left out of every list, and the counts beside the lists follow.
+  // version -> its store builds (the build number the game reports), or null = any build: 1.0.1 and 1.0.2 report none.
+  // 1.0.3 is only build 31 in the App Store - its earlier builds (TestFlight, some of them marked "production") and the
+  // build-less Android 1.0.3 (Play internal testing only) stay out. The next store version, or 1.0.3 on Play ("" = Android,
+  // which sends no build), is one line here and nothing else.
+  const STORE = { "1.0.1": null, "1.0.2": null, "1.0.3": ["31"] };
+  const STORE_VERSIONS = Object.keys(STORE);
+  // From the store: env "production". 1.0.1 and 1.0.2 send no env at all ("?" / empty) - those are store copies too.
+  const storeEnv = (e) => e === null || e === undefined || e === "" || e === "?" || e === "production";
+  // The phones the stores sell to; "iOS-dev", "Android-dev", "LinuxServer-dev" (the team's bots) and the like are not.
+  const storePlatform = (p) => p === "iOS" || p === "Android";
+  const storeVersion = (v) => Object.prototype.hasOwnProperty.call(STORE, v);
+  /** A version and build from the store; build undefined = a row that has no build (then the version decides). */
+  const storeBuild = (v, b) => storeVersion(v) && (b === undefined || STORE[v] === null || STORE[v].includes(b ?? ""));
+  const buildOf = (r) => r.build_number !== undefined ? r.build_number : r.build;
+  /** A row or a person from the store: every field it has (app_version + build, env, platform) must say so. */
+  const fromStore = (r) => (r.app_version === undefined || storeBuild(r.app_version, buildOf(r))) && (r.env === undefined || storeEnv(r.env))
+                        && (r.platform === undefined || storePlatform(r.platform));
+  /** Rows -> one row per store version (its store builds and envs together), the counts in `keys` summed, the newest version
+   *  first. ver(row) reads the version (app_version by default); rows of other builds or envs are left out. */
+  function byStoreVersion(rows, keys, ver = (r) => r.app_version) {
+    const out = new Map();
+    for (const r of rows || []) {
+      const v = ver(r);
+      if (!storeBuild(v, buildOf(r)) || (r.env !== undefined && !storeEnv(r.env))) continue;
+      if (!out.has(v)) out.set(v, { app_version: v, value: v, ...Object.fromEntries(keys.map(k => [k, 0])) });
+      for (const k of keys) out.get(v)[k] += +r[k] || 0;
+    }
+    return [...STORE_VERSIONS].reverse().filter(v => out.has(v)).map(v => out.get(v));
+  }
+  const store = { map: STORE, versions: STORE_VERSIONS, version: storeVersion, build: storeBuild, env: storeEnv, platform: storePlatform,
+                  is: fromStore, byVersion: byStoreVersion, text: `\u2066${STORE_VERSIONS.join(" · ")}\u2069` };   // kept left-to-right in Hebrew
   /** The store (Apple's storefront, 3 letters) -> the country's name. */
   const STOREFRONTS = { ISR: "IL", USA: "US", BRA: "BR", PRT: "PT", FRA: "FR", ESP: "ES", ARG: "AR", DEU: "DE", GBR: "GB", ITA: "IT",
     MEX: "MX", CAN: "CA", AUS: "AU", NLD: "NL", RUS: "RU", UKR: "UA" };
@@ -228,5 +263,5 @@ window.FutchyLabels = (() => {
 
   return { product, source, item, groupBy, event, screen: (s) => SCREENS[s] || s || "לא ידוע", shop: (s) => SHOPS[s] || s || "לא ידוע",
            progress: (t) => PROGRESS[t] || t || "לא ידוע", mode, ended, activity, personActivity,
-           sessionBucket: (b) => SESSION_BUCKETS[b] || b, platform, env, country, flag, device, os, venue: (v) => VENUES[v] || v };
+           sessionBucket: (b) => SESSION_BUCKETS[b] || b, platform, env, store, country, flag, device, os, venue: (v) => VENUES[v] || v };
 })();

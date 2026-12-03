@@ -330,9 +330,9 @@ function renderTables(d) {
     table("גרסת מערכת", null, [
       { label: "מערכת", get: r => r.label, raw: r => rawOf(r, "value") },
       { label: "התקנות", get: r => r.installs, num: true, bar: true }], os),
-    table("גרסאות המשחק", null, [
-      { label: "גרסה", get: r => r.value === "?" ? "לא ידוע" : r.value },
-      { label: "התקנות", get: r => r.installs, num: true, bar: true }], d.versions),
+    table("גרסאות המשחק", `רק הגרסאות שבחנות: ${L.store.text}`, [
+      { label: "גרסה", get: r => r.value },
+      { label: "התקנות", get: r => r.installs, num: true, bar: true }], L.store.byVersion(d.versions, ["installs"], r => r.value)),
     table("מסכים", per, [
       { label: "מסך", get: r => L.screen(r.screen), raw: r => r.screen },
       { label: "צפיות", get: r => r.views, num: true, bar: true },
@@ -345,9 +345,9 @@ function renderTables(d) {
       { label: "הודעה", get: r => r.message },
       { label: "פעמים", get: r => r.events, num: true, bar: true },
       { label: "מכשירים", get: r => r.installs, num: true }], d.errors, "אין שגיאות. 🎉"),
-    table("סוג התקנה", "שחקנים, מול הטלפונים של הצוות (גרסת פיתוח)", [
+    table("סוג התקנה", "אייפון מול אנדרואיד · בלי הטלפונים והבוטים של הצוות", [
       { label: "סוג", get: r => L.platform(r.value), raw: r => r.value },
-      { label: "התקנות", get: r => r.installs, num: true, bar: true }], d.platforms)
+      { label: "התקנות", get: r => r.installs, num: true, bar: true }], (d.platforms || []).filter(r => L.store.platform(r.value)))
   );
   // The wide cards: many columns, or long words.
   for (const c of $("tables").children) if (c.querySelectorAll("th").length > 4 || /שגיאות נפוצות/.test(c.textContent)) c.classList.add("wide");
@@ -419,7 +419,7 @@ function demo() {
     countries: [{ value: "IL", installs: 2900 }, { value: "BR", installs: 410 }, { value: "US", installs: 260 }, { value: "FR", installs: 90 }],
     devices: [{ value: "iPhone16,2", installs: 900 }, { value: "iPhone15,3", installs: 700 }, { value: "iPhone14,5", installs: 520 }],
     os: [{ value: "iOS 18.1", installs: 2100 }, { value: "iOS 17.6", installs: 1200 }, { value: "iOS 16.7", installs: 300 }],
-    versions: [{ value: "1.0.1", installs: 3100 }, { value: "1.0", installs: 800 }],
+    versions: [{ value: "1.0.3", installs: 1900 }, { value: "1.0.2", installs: 1100 }, { value: "1.0.1", installs: 640 }, { value: "1.0", installs: 800 }, { value: "1.0.5", installs: 3 }],
     platforms: [{ value: "iOS", installs: 3880 }, { value: "iOS-dev", installs: 4 }],
     screens: [{ screen: "Playing", views: 9100, installs: 1200 }, { screen: "MainMenu", views: 6400, installs: 1280 }, { screen: "Profile", views: 2100, installs: 800 }],
     shops: [{ shop: "Clothes", opens: 1900, installs: 700 }, { shop: "Sandy", opens: 1100, installs: 560 }, { shop: "Balls", opens: 640, installs: 410 }],
