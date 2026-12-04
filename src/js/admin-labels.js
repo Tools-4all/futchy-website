@@ -150,7 +150,9 @@ window.FutchyLabels = (() => {
     return event(ev);
   }
   const ONLINE_VENUES = { stadium: "האצטדיון", favela: "פאבלה", maincourt: "המגרש הראשי", mirante: "מיראנטה (מעגלים)",
-    railay: "ריילאי (מעגלים)", trumpeldor: "טרומפלדור (מעגלים)" };
+    railay: "ריילאי (מעגלים)", trumpeldor: "טרומפלדור (מעגלים)", beach: "החוף" };
+  /** An online match's place, short: "האצטדיון", "ריילאי" (the circles' beaches without "(מעגלים)"). */
+  const onlineVenue = (v) => v ? (ONLINE_VENUES[v] || String(v)).replace(" (מעגלים)", "") : "";
   /** An online match's stage as the game reports it (online_stage.stage). */
   const STAGES = { Searching: "מחפש יריב", WaitingForOpponent: "מחכה ליריב", Found: "נמצא יריב", Connecting: "מתחבר",
     Lobby: "בלובי", Countdown: "ספירה לאחור", OnCourt: "עולה למגרש", InMatch: "במשחק", Held: "מחכה לחיבור" };
@@ -277,5 +279,5 @@ window.FutchyLabels = (() => {
 
   return { product, source, item, groupBy, event, screen: (s) => SCREENS[s] || s || "לא ידוע", shop: (s) => SHOPS[s] || s || "לא ידוע",
            progress: (t) => PROGRESS[t] || t || "לא ידוע", mode, ended, activity, personActivity,
-           sessionBucket: (b) => SESSION_BUCKETS[b] || b, platform, env, store, country, flag, device, os, venue: (v) => VENUES[v] || v };
+           sessionBucket: (b) => SESSION_BUCKETS[b] || b, onlineVenue, platform, env, store, country, flag, device, os, venue: (v) => VENUES[v] || v };
 })();

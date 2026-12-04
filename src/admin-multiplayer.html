@@ -16,10 +16,9 @@
 <body class="mp">
 <header class="bar">
   <div class="bar__in">
-    <a class="brand" href="/">FUTCHY</a>
-    <span class="bar__title">מולטיפלייר <span lang="en">/ Multiplayer</span></span>
+    <a class="back" id="back" href="/admin" aria-label="חזרה ללוח הראשי"><span aria-hidden="true">→</span> לוח ראשי</a>
+    <span class="bar__title">משחקי אונליין</span>
     <div class="bar__tools" id="tools" hidden>
-      <a class="navlink" id="back" href="/admin">לוח נתונים <span lang="en">/ Dashboard</span></a>
       <span class="stamp" id="stamp"></span>
       <button type="button" class="ghost" id="signout">יציאה</button>
     </div>
@@ -28,7 +27,7 @@
 
 <main id="main">
   <section class="gate" id="gate" hidden>
-    <h1>מולטיפלייר · FUTCHY</h1>
+    <h1>משחקי אונליין · FUTCHY</h1>
     <p>הכניסה רק לבעלי המשחק.</p>
     <button type="button" class="google" id="signin">
       <svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true">
@@ -43,57 +42,69 @@
   </section>
 
   <section id="board" hidden>
-    <nav class="tabs" id="tabs" aria-label="חלקים">
-      <a href="#overview" data-view="overview">סקירה וחי</a>
+    <nav class="tabs" id="tabs" aria-label="חלקי העמוד">
+      <a href="#overview" data-view="overview">סקירה</a>
       <a href="#matches" data-view="matches">משחקים</a>
       <a href="#issues" data-view="issues">תקלות</a>
       <a href="#reports" data-view="reports">דיווחי שחקנים</a>
       <a href="#alerts" data-view="alerts">התראות</a>
-      <a href="#builds" data-view="builds">השוואת בילדים</a>
+      <a href="#builds" data-view="builds">לפי גרסה</a>
       <a href="#settings" data-view="settings">הגדרות</a>
     </nav>
 
-    <!-- Overview + live -->
+    <!-- Overview: today in plain words, now, today's matches; the engineer's numbers folded away -->
     <div class="view" id="v-overview" hidden>
-      <form class="filters" id="f-overview" autocomplete="off">
-        <label>build<input name="build" inputmode="numeric" maxlength="40" placeholder="הכל"></label>
-        <label>תקופה<select name="hours"><option value="1">שעה</option><option value="24" selected>24 שעות</option><option value="168">7 ימים</option></select></label>
-        <button type="submit" class="btn">הצג</button>
-      </form>
-      <p class="sub" id="ov-meta"></p>
-      <h2 class="group"><span class="src src--server">server (live)</span> מה שהשרת רואה עכשיו</h2>
+      <h2 class="group">אונליין היום</h2>
+      <p class="lead" id="today-meta">מחצות לפי שעון ישראל · רק עותקים מהחנות</p>
+      <div class="tiles" id="today"></div>
+
+      <h2 class="group"><span class="pulse" aria-hidden="true"></span> עכשיו</h2>
+      <p class="lead">לפי השרת, ברגע זה (כל הגרסאות)</p>
       <div class="tiles" id="ov-server"></div>
-      <h2 class="group"><span class="src src--client">client telemetry (delayed)</span> מה שהמכשירים דיווחו בתקופה</h2>
-      <div class="tiles" id="ov-client"></div>
-      <div class="grid" id="ov-cards"></div>
 
       <article class="card wide live-card">
         <div class="card__head">
-          <h2><span class="pulse" aria-hidden="true"></span> משחקים חיים</h2>
+          <h2>משחקים שמשוחקים עכשיו</h2>
           <span class="stamp" id="live-stamp"></span>
         </div>
-        <p class="sub">מתעדכן כל 15 שניות כשהלשונית פתוחה. <span class="src src--client">client telemetry (delayed)</span> טלמטריה מ-90 השניות האחרונות · <span class="src src--server">server (live)</span> משחקים שהתחילו בלי טלמטריה.</p>
+        <p class="sub">מתעדכן כל 15 שניות כשהעמוד פתוח. לחיצה על משחק פותחת את כל הפרטים שלו.</p>
         <div id="live"></div>
       </article>
+
+      <article class="card wide">
+        <div class="card__head">
+          <h2>משחקי היום</h2>
+          <a class="lnk" href="#matches">כל המשחקים ←</a>
+        </div>
+        <p class="sub">מהחדש לישן. "בעיות" = כמה פעמים הטלפונים דיווחו על משהו לא תקין במשחק (קפיצה בחיבור, יציאה באמצע, שגיאה).</p>
+        <div id="today-list"></div>
+      </article>
+
+      <details class="tech" id="ov-tech">
+        <summary>פרטים טכניים <span class="tech__hint">מה שהטלפונים דיווחו בתקופה, למהנדס</span></summary>
+        <form class="filters filters--inline" id="f-overview" autocomplete="off">
+          <label>תקופה<select name="hours"><option value="1">השעה האחרונה</option><option value="24" selected>24 השעות האחרונות</option><option value="168">7 הימים האחרונים</option></select></label>
+        </form>
+        <p class="sub" id="ov-meta"></p>
+        <div class="tiles" id="ov-client"></div>
+        <div class="grid" id="ov-cards"></div>
+      </details>
     </div>
 
     <!-- Matches -->
     <div class="view" id="v-matches" hidden>
       <form class="filters" id="f-matches" autocomplete="off">
-        <label>build<input name="build_number" maxlength="40" placeholder="הכל"></label>
-        <label>מצב<input name="mode" maxlength="40" placeholder="הכל" list="dl-modes"></label>
-        <label>מקום<input name="venue" maxlength="40" placeholder="הכל" list="dl-venues"></label>
-        <label>מכשיר<input name="device" maxlength="60" placeholder="iPhone14"></label>
-        <label>kind<input name="kind" maxlength="40" placeholder="ball_snap" list="dl-kinds"></label>
-        <label>חומרה<select name="severity"><option value="">הכל</option><option value="warning">warning ומעלה</option><option value="critical">critical</option></select></label>
-        <label>match_id<input name="match_id" maxlength="80" placeholder="fv2-… / mm-…" dir="ltr"></label>
+        <label>סוג משחק<select name="mode"><option value="">הכל</option><option value="footvolley">פוצ׳יוולי</option><option value="circles">מעגלים</option></select></label>
+        <label>מקום<select name="venue" id="venue-pick"><option value="">הכל</option></select></label>
+        <label>בעיות<select name="severity"><option value="">כל המשחקים</option><option value="warning">רק משחקים עם בעיות</option><option value="critical">רק עם שגיאה קריטית</option></select></label>
+        <label>טלפון<input name="device" maxlength="60" placeholder="למשל iPhone14"></label>
         <label>מתאריך<input name="from" type="date"></label>
         <label>עד תאריך<input name="to" type="date"></label>
+        <details class="adv"><summary>חיפוש לפי מזהה</summary>
+          <label>מזהה משחק<input name="match_id" maxlength="80" placeholder="fv2-… / mm-…" dir="ltr"></label>
+        </details>
         <div class="filters__actions"><button type="submit" class="btn">חיפוש</button><button type="reset" class="ghost">ניקוי</button></div>
       </form>
-      <datalist id="dl-modes"><option value="footvolley"><option value="footvolley_2v2"><option value="circle"></datalist>
-      <datalist id="dl-venues"><option value="stadium"><option value="favela"><option value="trumpeldor"><option value="beach"></datalist>
-      <datalist id="dl-kinds"><option value="ball_snap"><option value="body_snap"><option value="ball_pause"><option value="score_mismatch"><option value="ghost_player"><option value="stuck_player"><option value="game_not_found"><option value="fps_low"><option value="memory_warning"><option value="thermal"></datalist>
       <article class="card wide"><div id="matches"></div></article>
     </div>
 
@@ -104,11 +115,12 @@
     <div class="view" id="v-issues" hidden>
       <div id="issue-one"></div>
       <form class="filters" id="f-issues" autocomplete="off">
-        <label>סטטוס<select name="status"><option value="open" selected>open</option><option value="ack">ack</option><option value="resolved">resolved</option><option value="">הכל</option></select></label>
-        <label>חומרה<select name="severity"><option value="">הכל</option><option>critical</option><option>warning</option><option>info</option></select></label>
-        <label>build<input name="build_number" maxlength="40" placeholder="הכל"></label>
-        <label>kind<input name="kind" maxlength="40" placeholder="ball_snap" list="dl-kinds"></label>
-        <label>match_id<input name="match_id" maxlength="80" dir="ltr"></label>
+        <label>מצב<select name="status"><option value="open" selected>פתוחות</option><option value="ack">ראיתי</option><option value="resolved">טופלו</option><option value="">הכל</option></select></label>
+        <label>חומרה<select name="severity"><option value="">הכל</option><option value="critical">קריטית</option><option value="warning">אזהרה</option><option value="info">מידע</option></select></label>
+        <details class="adv"><summary>חיפוש מתקדם</summary>
+          <label>קוד התקלה<input name="kind" maxlength="40" placeholder="ball_snap" dir="ltr"></label>
+          <label>מזהה משחק<input name="match_id" maxlength="80" dir="ltr"></label>
+        </details>
         <div class="filters__actions"><button type="submit" class="btn">חיפוש</button></div>
       </form>
       <article class="card wide"><div id="issues"></div></article>
@@ -117,12 +129,13 @@
     <!-- Player reports -->
     <div class="view" id="v-reports" hidden>
       <form class="filters" id="f-reports" autocomplete="off">
-        <label>build<input name="build_number" maxlength="40" placeholder="הכל"></label>
-        <label>ref<input name="ref" maxlength="8" placeholder="R-XXXXXX" dir="ltr"></label>
-        <label>match_id<input name="match_id" maxlength="80" dir="ltr"></label>
+        <label>מספר דיווח<input name="ref" maxlength="8" placeholder="R-XXXXXX" dir="ltr"></label>
+        <details class="adv"><summary>חיפוש לפי מזהה</summary>
+          <label>מזהה משחק<input name="match_id" maxlength="80" dir="ltr"></label>
+        </details>
         <div class="filters__actions"><button type="submit" class="btn">חיפוש</button></div>
       </form>
-      <p class="sub"><span class="src src--client">client telemetry (delayed)</span> הטקסט נכתב על ידי שחקנים: מוצג כטקסט בלבד.</p>
+      <p class="lead">מה ששחקנים כתבו בכפתור "דיווח על בעיה" במשחק. רק עותקים מהחנות. הטקסט מוצג כמו שנכתב.</p>
       <div id="reports"></div>
     </div>
 
@@ -132,14 +145,13 @@
       <article class="card wide"><div id="alerts"></div></article>
     </div>
 
-    <!-- Build comparison -->
+    <!-- By version (the store's versions side by side) -->
     <div class="view" id="v-builds" hidden>
-      <form class="filters" id="f-builds" autocomplete="off">
-        <label>ימים<select name="days"><option value="7">7</option><option value="30" selected>30</option><option value="90">90</option></select></label>
-        <button type="submit" class="btn">הצג</button>
+      <form class="filters filters--inline" id="f-builds" autocomplete="off">
+        <label>תקופה<select name="days"><option value="7">7 ימים</option><option value="30" selected>30 ימים</option><option value="90">90 ימים</option></select></label>
       </form>
       <article class="card wide">
-        <h2>בילדים זה לצד זה</h2>
+        <h2>גרסאות החנות זו לצד זו</h2>
         <p class="sub" id="builds-meta"></p>
         <div id="builds"></div>
       </article>
@@ -149,12 +161,12 @@
     <div class="view" id="v-settings" hidden>
       <p class="notice" id="set-mail-note"></p>
       <article class="card wide">
-        <h2>טלמטריה, ספים והתראות</h2>
+        <h2>מה המשחק מדווח, מתי זו בעיה, ומתי לשלוח התראה</h2>
         <p class="sub" id="cfg-meta"></p>
         <form id="cfg" class="cfg" autocomplete="off" novalidate></form>
       </article>
       <article class="card wide">
-        <h2>נמעני התראות</h2>
+        <h2>מי מקבל התראות במייל</h2>
         <p class="sub">עד 10 כתובות. מי שלא ברשימה בשמירה נמחק ממנה.</p>
         <form id="rcp" class="rcp" autocomplete="off" novalidate></form>
       </article>
