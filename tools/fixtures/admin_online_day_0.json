@@ -1,0 +1,15 @@
+{
+ "tz": "Asia/Jerusalem",
+ "day": "2026-11-23",
+ "today": "2026-11-23",
+ "is_today": true,
+ "since": "2026-11-22T22:00:00+00:00",
+ "until": "2026-11-23T22:00:00+00:00",
+ "data_from": "2026-11-22",
+ "covered": true,
+ "modes": [
+  { "mode": "footvolley", "started": 8, "finished": 7, "avg_seconds": 214, "players": 13, "outcomes": { "completed": 7, "abandoned": 1 } },
+  { "mode": "circles", "started": 3, "finished": 3, "avg_seconds": 203, "players": 6, "outcomes": { "completed": 3 } }
+ ],
+ "generated_at": "2026-11-23T14:05:00+00:00"
+}
