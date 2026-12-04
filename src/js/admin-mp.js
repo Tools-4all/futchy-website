@@ -1,9 +1,14 @@
-// FUTCHY's multiplayer diagnostics (futchy.co/admin/multiplayer). The same sign-in as /admin (admin-auth.js); every
+// FUTCHY's online matches page (futchy.co/admin/multiplayer). The same sign-in as /admin (admin-auth.js); every
 // number comes from public.admin_mp_* - which answer only the owners (analytics.is_admin, else 'forbidden') - and
-// nothing is ever written into the page itself. Most of it is what the devices reported (client telemetry, delayed,
-// untrusted): every value is written as text (textContent), never as HTML, and links are built only from ids we encode.
-// dev / testflight / production in the game's words (admin-labels.js: one map for all the admin pages).
-const envName = (e) => (e === null || e === undefined || e === "") ? "–" : (window.FutchyLabels ? window.FutchyLabels.env(e) : e);
+// nothing is ever written into the page itself. Most of it is what the phones reported (delayed, untrusted): every value
+// is written as text (textContent), never as HTML, and links are built only from ids we encode.
+//
+// Written for Chen to read at a glance (2026-12-04: "the multiplayer page needs to be clearer and more organised"):
+// today in plain Hebrew on top, every name in Hebrew, no build numbers anywhere (a version is "1.0.3" with "חנות" under
+// it, as on /admin/live), and whatever only an engineer needs (ids, event codes, raw telemetry, the timeline) folded into
+// "פרטים טכניים". Only the store's copies, as on every admin page (admin-labels.js L.store).
+const LB = window.FutchyLabels;
+const envName = (e) => (e === null || e === undefined || e === "") ? "–" : LB.env(e);
 const { BACKEND, ANON, stored, token, forget } = window.FutchyAuth;
 
 const $ = (id) => document.getElementById(id);
@@ -15,8 +20,9 @@ const isNum = (v) => v !== null && v !== undefined && v !== "" && !Number.isNaN(
 const kNum = (n) => { const a = Math.abs(n); if (a < 10000) return nf.format(Math.round(n)); const [d, s] = a >= 1e6 ? [1e6, "M"] : [1e3, "k"]; const v = Math.round(n / d * 10) / 10; return `${v.toLocaleString("en-US", { maximumFractionDigits: 1 })}${s}`; };
 const num = (v) => isNum(v) ? kNum(+v) : "–";
 const n1 = (v) => isNum(v) ? nf1.format(+v) : "–";
+const pct = (a, b) => b > 0 ? `${Math.round(100 * a / b)}%` : "–";
 // Left-to-right islands inside the right-to-left page ("96 ms", "9.11, 16:58" would otherwise read backwards).
-const L = (s) => `\u2066${s}\u2069`;
+const L = (s) => `⁦${s}⁩`;
 const ms = (v) => isNum(v) ? L(`${nf.format(Math.round(+v))} ms`) : "–";
 const kb = (bytes) => isNum(bytes) ? L(`${n1(+bytes / 1024)} KB`) : "–";
 const arr = (x) => Array.isArray(x) ? x : [];
@@ -27,11 +33,15 @@ const sleep = (t) => new Promise((r) => setTimeout(r, t));
 function date(ts) { const d = new Date(ts); return Number.isNaN(+d) ? null : d; }
 function when(ts) {
   const d = date(ts); if (!d || ts === null || ts === undefined) return "–";
-  return L(d.toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }));
+  return L(d.toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }));
 }
 function clock(ts) {
   const d = date(ts); if (!d || ts === null || ts === undefined) return "–";
-  return L(d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+  return L(d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" }));
+}
+function clockS(ts) {
+  const d = date(ts); if (!d || ts === null || ts === undefined) return "–";
+  return L(d.toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Jerusalem" }));
 }
 function duration(sec) {
   if (!isNum(sec)) return "–";
@@ -41,8 +51,16 @@ function duration(sec) {
   if (m < 60) return `${m}:${String(s).padStart(2, "0")} דק׳`;
   return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} שע׳`;
 }
-const THERMAL = ["nominal", "fair", "serious", "critical"];
+const THERMAL = ["רגיל", "חמים", "חם", "חם מאוד"];
 const thermal = (v) => isNum(v) ? (THERMAL[Math.round(+v)] || n1(v)) : "–";
+// Midnight in Israel as an instant ("today" on every admin page). The offset is Israel's at this moment.
+function israelMidnight(now = new Date()) {
+  const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit",
+                                              hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(now);
+  const g = (k) => +p.find((x) => x.type === k).value;
+  const offset = Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"), g("second")) - Math.floor(+now / 1000) * 1000;
+  return new Date(Date.UTC(g("year"), g("month") - 1, g("day")) - offset);
+}
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -53,19 +71,82 @@ function el(tag, cls, text) {
 const ltr = (text, cls) => { const s = el("span", "ltr" + (cls ? " " + cls : ""), text); s.dir = "ltr"; return s; };
 // Links only ever point into this page: "#match=<id>", "#issue=<id>", built from an encoded id.
 function link(hash, text) { const a = el("a", "lnk", text); a.href = hash; return a; }
-const matchLink = (id, text) => (id === null || id === undefined || id === "") ? el("span", null, "–") : link("#match=" + encodeURIComponent(String(id)), text ?? String(id));
+const matchLink = (id, text) => (id === null || id === undefined || id === "") ? el("span", null, text ?? "–") : link("#match=" + encodeURIComponent(String(id)), text ?? String(id));
 const issueLink = (id, text) => (id === null || id === undefined || id === "") ? el("span", null, "–") : link("#issue=" + encodeURIComponent(String(id)), text ?? `#${id}`);
-const SOURCES = { server: ["src src--server", "server (live)", "מהרשומות של השרת, ברגע זה"],
-                  client: ["src src--client", "client telemetry (delayed)", "מה שהמכשירים דיווחו - מתעכב, ולא מאומת"] };
-function src(kind) { const [c, t, h] = SOURCES[kind] || SOURCES.client; const s = el("span", c, t); s.title = h; return s; }
 const CLASS_SAFE = (v) => String(v ?? "").toLowerCase().replace(/[^a-z_]/g, "");
 function badge(text, cls) { return el("span", "badge" + (cls ? " " + cls : ""), text); }
-const sev = (v) => badge(str(v), "sev--" + CLASS_SAFE(v));
-const EMAIL = { disabled: "כבוי · disabled", sent: "נשלח · sent", quota: "מכסה · quota", failed: "נכשל · failed",
-                pending: "ממתין · pending", sending: "בשליחה · sending", expired: "פג · expired" };
-const emailBadge = (v) => badge(EMAIL[v] || str(v), "em--" + CLASS_SAFE(v));
-const statusBadge = (v) => badge(str(v), "st--" + CLASS_SAFE(v));
 function status(text) { $("status").textContent = text || ""; }
+
+// ---- The game's online words in Hebrew (this page only; the shared ones are in admin-labels.js) --------------------
+
+const MODES = { footvolley: "פוצ׳יוולי", footvolley_2v2: "פוצ׳יוולי", circles: "מעגלים", circle: "מעגלים" };
+const modeName = (m) => MODES[m] || (m ? String(m) : "אונליין");
+const matchName = (m) => [modeName(m.mode), LB.onlineVenue(m.venue)].filter(Boolean).join(" · ");
+// The phones in the match (one each person; a footvolley side's second player may be the computer).
+const people = (n) => !isNum(n) || +n <= 0 ? "" : +n === 1 ? "שחקן אחד" : `${num(n)} שחקנים`;
+// How it ended (mp_summary.outcome: the game sends completed / abandoned / quit / error).
+const OUTCOMES = { completed: ["הסתיים כרגיל", "ok"], abandoned: ["שחקן עזב באמצע", "bad"], left: ["שחקן עזב באמצע", "bad"],
+                   quit: ["האפליקציה נסגרה באמצע", "bad"], error: ["נקטע בשגיאה", "bad"], forfeit: ["הפסד טכני", "bad"] };
+function outcomeOf(m) {
+  if (m.outcome) { const o = OUTCOMES[m.outcome]; return o ? { text: o[0], cls: o[1], key: m.outcome } : { text: String(m.outcome), cls: "bad", key: "other" }; }
+  const fresh = Date.now() - (Date.parse(m.last_at) || 0) < 3 * 60e3;
+  return fresh ? { text: "משוחק עכשיו", cls: "live", key: "live" } : { text: "לא דווח סיום", cls: "unk", key: "unknown" };
+}
+const outcomeBadge = (m) => { const o = outcomeOf(m); return badge(o.text, "out--" + o.cls); };
+// A match with a problem: it ended badly, someone lost the connection, or a phone reported an error.
+const problemOf = (m) => outcomeOf(m).cls === "bad" || +m.disconnects > 0 || +m.criticals > 0 || +m.fails > 0;
+const issuesIn = (m) => (+m.warnings || 0) + (+m.criticals || 0) + (+m.fails || 0);
+const issuesHint = (m) => [+m.warnings > 0 && `${num(m.warnings)} אזהרות`, +m.criticals > 0 && `${num(m.criticals)} שגיאות קריטיות`,
+                           +m.fails > 0 && `${num(m.fails)} כישלונות`].filter(Boolean).join(" · ") || "לא דווחו בעיות";
+// The connection (round trip between the phones, ms): the game flags a round trip over 250 ms at the 95th percentile.
+const rttQ = (v) => !isNum(v) ? null : +v <= 120 ? ["טוב", "q-good"] : +v <= 220 ? ["סביר", "q-mid"] : ["חלש", "q-bad"];
+const scoreText = (s) => { const o = obj(s); return s === null || s === undefined || (o.a === undefined && o.b === undefined) || +o.a < 0 ? "–" : L(`${str(o.a)} : ${str(o.b)}`); };
+const SEVERITY = { critical: "קריטית", warning: "אזהרה", info: "מידע" };
+const sev = (v) => badge(SEVERITY[v] || str(v), "sev--" + CLASS_SAFE(v));
+const ISSUE_STATUS = { open: "פתוחה", ack: "ראיתי", resolved: "טופלה" };
+const statusBadge = (v) => badge(ISSUE_STATUS[v] || str(v), "st--" + CLASS_SAFE(v));
+const EMAIL = { disabled: "לא נשלח (מיילים כבויים)", sent: "נשלח", quota: "לא נשלח (מכסה)", failed: "השליחה נכשלה",
+                pending: "ממתין לשליחה", sending: "בשליחה", expired: "פג תוקף" };
+const emailBadge = (v) => badge(EMAIL[v] || str(v), "em--" + CLASS_SAFE(v));
+// What went wrong (an issue's or a failure's code, an anomaly's kind) in plain words; an unknown code stays as itself.
+const KINDS = {
+  ball_snap: "הכדור קפץ ממקום למקום", body_snap: "שחקן קפץ ממקום למקום", ball_pause: "הכדור נעצר לרגע",
+  score_mismatch: "התוצאה שונה בין הטלפונים", ghost_player: "שחקן נשאר במגרש אחרי שיצא", stuck_player: "שחקן נתקע",
+  game_not_found: "הצטרפות נכשלה: המשחק כבר לא קיים", join_failed: "ההצטרפות למשחק נכשלה", search_failed: "חיפוש יריב נכשל",
+  search_timeout: "לא נמצא יריב בזמן", rematch_failed: "משחק חוזר נכשל", fps_low: "המשחק איטי בטלפון", memory_warning: "לטלפון כמעט נגמר הזיכרון",
+  thermal: "הטלפון התחמם", fault: "נקודה שאבדה בפסילה", rtt_spike: "קפיצה בעיכוב החיבור", rate_disconnect: "יותר ניתוקים מהרגיל",
+  result_dispute: "מחלוקת על התוצאה", connect_fail: "החיבור בין הטלפונים נכשל", host_split: "שני מארחים באותו משחק",
+  iap_refused: "קנייה נדחתה", unclean_exit: "יציאה לא תקינה (קריסה)", unknown: "לא ידוע",
+};
+const kindName = (k) => KINDS[k] || str(k);
+const RULES = { new_critical: "תקלה קריטית חדשה", disconnect: "ניתוקים מעל הרגיל", mm_join_fail: "חיפוש או הצטרפות נכשלים מעל הרגיל",
+                unclean_exit: "קריסות מעל הרגיל", daily_summary: "סיכום יומי", result_dispute: "מחלוקת על התוצאה",
+                connect_fail: "החיבור בין הטלפונים נכשל", host_split: "שני מארחים באותו משחק", iap_refused: "קנייה נדחתה" };
+const SOURCES = { mp_anomaly: "דיווח מטלפון במשחק", mp_fail: "כישלון בחיפוש או בהצטרפות", scan: "בדיקת השרת (כל 5 דקות)" };
+// A server-written title may name a build ("… - production build 10", "[production build 10]"); the page shows none.
+const cleanTitle = (t) => String(t ?? "")
+  .replace(/\s*[[(]?\s*(?:(?:production|testflight|dev)\s+)?build\s+[\w.-]+\s*[\])]?/gi, "")
+  .replace(/\s*\[(?:production|testflight|dev)\]/gi, "").replace(/\[\s*\]|\(\s*\)/g, "").replace(/\s+(?:on|in|for)$/i, "").replace(/\s*[-–·:]\s*$/, "").trim() || "–";
+// The server's English title under the Hebrew name, when it says more than the code itself.
+const titleLine = (r) => { const t = cleanTitle(r.title); return t === "–" || t.toLowerCase() === String(r.kind ?? "").toLowerCase() ? null : t; };
+
+// ---- Store copies (as every admin page: L.store) ----------------------------------------------------------------
+
+// The server filters to env "production" (p_env / p_filters.env); a match also needs at least one phone from a store
+// version and build - a TestFlight build that calls itself "production" stays out.
+const STORE_ENV = "production";
+const devStore = (env, d) => LB.store.is({ app_version: d.app_version, build_number: d.build_number ?? "", platform: d.platform,
+                                           device_model: d.model ?? d.device_model, env: env ?? undefined });
+const devicesList = (m) => Object.values(obj(m.devices));
+const matchStore = (m) => { const ds = devicesList(m); return ds.length ? ds.some((d) => devStore(m.env, obj(d))) : (m.env ?? STORE_ENV) === STORE_ENV; };
+const fromStoreEnv = (r) => r.env === null || r.env === undefined || r.env === STORE_ENV;
+// The version column: "1.0.3", and under it "חנות" (every phone from the store) or "חלקם מהחנות".
+function versionOf(m) {
+  const ds = devicesList(m).map(obj);
+  const vs = [...new Set(ds.map((d) => d.app_version).filter(Boolean))].sort();
+  return { text: vs.length ? vs.join(" · ") : "לא ידוע", store: !ds.length || ds.every((d) => devStore(m.env, d)) ? "חנות" : "חלקם מהחנות" };
+}
+const phones = (m) => devicesList(m).map(obj).sort((a, b) => (+a.slot || 0) - (+b.slot || 0)).map((d) => LB.device(d.model)).join(" · ") || "–";
 
 // ---- Talking to the server -----------------------------------------------------------------------------------
 
@@ -92,6 +173,24 @@ async function rpc(name, args = {}) {
   }
 }
 
+// A call that never shows the sign-in gate or an error line: public.admin_online_today (tools/sql/, applied or not -
+// the /admin/live line uses it too). A 404 = not on the server: the tile stays hidden and the page stops asking.
+async function quietRpc(fn, args) {
+  if (DEMO) {
+    const r = await fetch(`/__mock/${new URLSearchParams(location.search).get("demo") === "noonline" ? "none" : fn}.json`);
+    if (!r.ok) throw Object.assign(new Error("missing"), { missing: true });
+    return r.json();
+  }
+  const t = await token();
+  if (!t) return null;
+  const r = await fetch(`${BACKEND}/rest/v1/rpc/${fn}`, {
+    method: "POST", headers: { apikey: ANON, Authorization: `Bearer ${t}`, "Content-Type": "application/json" },
+    body: JSON.stringify(args) });
+  if (r.status === 404) throw Object.assign(new Error("missing"), { missing: true });
+  if (!r.ok) throw new Error(`שגיאה ${r.status}`);
+  return r.json();
+}
+
 // Every loader ends here on an error: no access wipes the page and shows the gate; anything else is a line of text.
 function failed(e, what) {
   if (e instanceof Forbidden) {
@@ -108,8 +207,8 @@ function failed(e, what) {
 // ---- The gate --------------------------------------------------------------------------------------------------
 
 let signedIn = false;
-const DATA = ["ov-server", "ov-client", "ov-cards", "live", "matches", "v-match", "issue-one", "issues", "reports",
-              "alerts", "builds", "cfg", "rcp"];
+const DATA = ["today", "today-list", "ov-server", "ov-client", "ov-cards", "live", "matches", "v-match", "issue-one", "issues",
+              "reports", "alerts", "builds", "cfg", "rcp"];
 const TEXTS = ["ov-meta", "live-stamp", "builds-meta", "cfg-meta", "alerts-note", "stamp", "set-mail-note"];
 
 function gate(note) {
@@ -135,7 +234,7 @@ let view = "", loaded = {};
 let state;
 function resetState() {
   loaded = {};
-  state = { matches: { rows: [], next: null, filters: {} }, issues: { rows: [], next: null, filters: { status: "open" } },
+  state = { matches: { rows: [], next: null, filters: {}, seen: 0 }, issues: { rows: [], next: null, filters: { status: "open" } },
             reports: { rows: [], next: null, filters: {} }, alerts: { rows: [], next: null }, match: null, cfg: null, rcp: [] };
 }
 resetState();
@@ -154,9 +253,15 @@ function route() {
   for (const a of document.querySelectorAll("#tabs a")) {
     if (a.dataset.view === tab) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
+  // on a phone the tabs swipe sideways: keep the open one in view (the tabs' own scroll only, never the page's)
+  const bar = $("tabs"), on = bar.querySelector('[aria-current="page"]');
+  if (on && bar.scrollWidth > bar.clientWidth) {
+    const b = bar.getBoundingClientRect(), r = on.getBoundingClientRect();
+    if (r.left < b.left || r.right > b.right) bar.scrollLeft += (r.left + r.width / 2) - (b.left + b.width / 2);
+  }
   status("");
   schedule();
-  if (view === "overview") { loadOverview(); loadLive(); }
+  if (view === "overview") { loadToday(); loadOverview(); loadLive(); }
   else if (view === "match") loadMatch(safeDecode(m[2]));
   else if (view === "issues") { if (!loaded.issues) loadIssues(false); showIssue(m ? safeDecode(m[2]) : null); }
   else if (!loaded[view]) ({ matches: () => loadMatches(false), reports: () => loadReports(false), alerts: () => loadAlerts(false),
@@ -164,14 +269,14 @@ function route() {
   if (m) window.scrollTo(0, 0);
 }
 
-// Live every 15 s and the overview every 60 s - only while this browser tab is visible and the overview is open.
+// Live every 15 s, today and the overview every 60 s - only while this browser tab is visible and the overview is open.
 let liveTimer = 0, ovTimer = 0;
 function stopTimers() { clearInterval(liveTimer); clearInterval(ovTimer); liveTimer = ovTimer = 0; }
 function schedule() {
   stopTimers();
   if (!signedIn || document.hidden || view !== "overview") return;
   liveTimer = setInterval(loadLive, 15000);
-  ovTimer = setInterval(loadOverview, 60000);
+  ovTimer = setInterval(() => { loadToday(); loadOverview(); }, 60000);
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && signedIn && view === "overview") loadLive();
@@ -183,44 +288,48 @@ function form(id) {
   for (const [k, v] of new FormData($(id))) { const t = String(v).trim(); if (t) out[k] = t; }
   return out;
 }
-// Only the store's copies (Chen, 2026-12-03: only the store versions 1.0.1 · 1.0.2 · 1.0.3 on the admin pages - online is
-// 1.0.3 and later, and every store copy reports env "production"): TestFlight and the team's dev builds never show here.
-// The server filters (p_env / p_filters.env), so every count on the page is the store's. FutchyLabels.store has the versions.
-const STORE_ENV = "production";
 const storeForm = (id) => ({ ...form(id), env: STORE_ENV });
-const fromStoreEnv = (r) => r.env === null || r.env === undefined || r.env === STORE_ENV;
 function dayStart(v, plusDays = 0) { const d = new Date(v + "T00:00:00"); d.setDate(d.getDate() + plusDays); return d.toISOString(); }
 
-// ---- Overview ---------------------------------------------------------------------------------------------------
+// ---- Building blocks: tiles, tables, cards ----------------------------------------------------------------------
 
 function tile(label, value, sub, opts = {}) {
-  const t = el("div", "tile" + (opts.live ? " tile--live" : "") + (opts.warn ? " tile--warn" : "") + (opts.crit ? " tile--crit" : ""));
+  const t = el("div", "tile" + (opts.cls ? " " + opts.cls : ""));
   const head = el("div", "tile__label");
   if (opts.live) head.append(el("span", "pulse"));
   head.append(document.createTextNode(label));
-  head.append(src(opts.src || "client"));
   t.append(head, el("div", "tile__value", value));
   if (sub) t.append(el("div", "tile__sub", sub));
   if (opts.hint) t.title = opts.hint;
   return t;
 }
 
+// A table: columns {label, short (the header at phone width), hint (the header's tooltip), get, fmt, num, raw (a small
+// line under the value), cls(row), clip}; opts {empty, tall, rowClass}. The first column stays in view on a phone.
 function table(cols, rows, opts = {}) {
   if (!rows.length) return el("p", "empty", opts.empty || "אין נתונים.");
-  const t = el("table");
+  const t = el("table", "mpt");
   const head = el("tr");
-  for (const c of cols) head.append(el("th", c.num ? "n" : null, c.label));
+  for (const c of cols) {
+    const th = el("th", c.num ? "n" : null, c.short ? null : c.label);
+    if (c.short) th.append(el("span", "th-long", c.label), el("span", "th-short", c.short));
+    if (c.hint || c.short) th.title = c.hint || c.label;
+    head.append(th);
+  }
   const thead = el("thead"); thead.append(head); t.append(thead);
   const body = el("tbody");
   for (const r of rows) {
     const tr = el("tr");
     if (opts.rowClass) { const c = opts.rowClass(r); if (c) tr.className = c; }
     for (const c of cols) {
-      const td = el("td", c.num ? "n" : null);
+      const td = el("td", [c.num ? "n" : "", c.cls ? c.cls(r) || "" : ""].join(" ").trim() || null);
       const v = c.get(r);
       if (v instanceof Node) td.append(v);
       else td.textContent = c.fmt ? c.fmt(v) : (c.num ? num(v) : str(v));
       if (c.clip && !(v instanceof Node)) { const s = el("span", "clip", td.textContent); s.title = td.textContent; s.dir = "auto"; td.replaceChildren(s); }
+      const raw = c.raw ? c.raw(r) : null;
+      if (raw) td.append(el("span", "raw", raw));
+      if (c.title) { const tt = c.title(r); if (tt) td.title = tt; }
       tr.append(td);
     }
     body.append(tr);
@@ -233,47 +342,140 @@ function table(cols, rows, opts = {}) {
 function card(title, sub, body, opts = {}) {
   const c = el("article", "card" + (opts.wide ? " wide" : ""));
   const h = el("div", "card__head");
-  const h2 = el("h2", null, title);
-  h.append(h2);
-  if (opts.src) h.append(src(opts.src));
+  h.append(el("h2", null, title));
   c.append(h);
   if (sub) c.append(el("p", "sub", sub));
   c.append(body);
   return c;
 }
 
-async function loadOverview() {
-  const f = storeForm("f-overview");
+// "פרטים טכניים": a folded box; its body is built only when it is opened (the timeline can be long).
+function techBox(title, hint, build) {
+  const d = el("details", "tech");
+  const s = el("summary", null, title);
+  if (hint) s.append(el("span", "tech__hint", hint));
+  d.append(s);
+  d.addEventListener("toggle", () => { if (d.open && d.childNodes.length === 1) d.append(...[].concat(build())); });
+  return d;
+}
+
+// One match as a row: the same columns everywhere (today, the matches list).
+function matchCols(opts = {}) {
+  // the order a phone reads first: which match, when, how it ended, the connection and problems; then the rest
+  return [
+    { label: "משחק", get: (r) => matchLink(r.match_id, matchName(r)), raw: (r) => people(r.players) },
+    { label: "מתי", get: (r) => opts.clock ? r.first_at : (r.first_at || r.last_at), fmt: opts.clock ? clock : when },
+    { label: "איך נגמר", short: "סיום", get: (r) => outcomeBadge(r) },
+    { label: "חיבור", hint: "זמן הלוך-חזור בין הטלפונים: עד 120 ms טוב, מעל 220 ms מורגש במשחק", get: (r) => r.rtt_ms, fmt: ms, num: true,
+      cls: (r) => (rttQ(r.rtt_ms) || [])[1], raw: (r) => (rttQ(r.rtt_ms) || [])[0] },
+    { label: "בעיות", hint: "כמה פעמים הטלפונים דיווחו על משהו לא תקין במשחק", get: (r) => issuesIn(r), num: true,
+      cls: (r) => +r.criticals > 0 || +r.fails > 0 ? "q-bad" : issuesIn(r) > 0 ? "q-mid" : "", title: issuesHint },
+    { label: "ניתוקים", short: "ניתוק", hint: "כמה פעמים טלפון איבד את החיבור באמצע (ומתחת: כמה חזרו)", get: (r) => r.disconnects, num: true,
+      cls: (r) => +r.disconnects > 0 ? "q-bad" : "", raw: (r) => +r.reconnects > 0 ? `חזרו ${num(r.reconnects)}` : null },
+    { label: "משך", get: (r) => r.duration_s, fmt: duration, num: true },
+    { label: "תוצאה", get: (r) => r.score, fmt: scoreText, num: true },
+    { label: "טלפונים", get: phones, clip: true },
+    { label: "גרסה", get: (r) => versionOf(r).text, raw: (r) => versionOf(r).store },
+  ];
+}
+
+// ---- Overview: today ----------------------------------------------------------------------------------------------
+
+let todayRows = null, onlineToday = null, onlineTodayOff = false;
+
+// Today's matches: admin_mp_matches from midnight Israel time (store env on the server, store builds here), every page.
+async function loadToday() {
+  const since = israelMidnight();
   try {
-    const d = await rpc("admin_mp_overview", { p_env: f.env || null, p_build: f.build || null, p_hours: +(f.hours || 24) });
+    let rows = [], before = null;
+    for (let i = 0; i < 5; i++) {
+      const d = await rpc("admin_mp_matches", { p_filters: { env: STORE_ENV, from: since.toISOString() }, p_limit: 200, p_before: before });
+      if (d.ok === false) throw new Error(str(d.error));
+      rows = rows.concat(arr(d.matches)); before = d.next_before; if (!before) break;
+    }
+    if (!signedIn || view !== "overview") return;
+    todayRows = rows.filter((m) => Date.parse(m.first_at || m.last_at) >= +since && matchStore(m));
+    if (!onlineTodayOff) {
+      try { onlineToday = await quietRpc("admin_online_today", { p_store: LB.store.server }); }
+      catch (e) { onlineToday = null; if (e.missing) onlineTodayOff = true; }
+    }
+    renderToday();
+    $("stamp").textContent = DEMO ? "נתוני דוגמה" : `עודכן ${clock(new Date())}`;
+  } catch (e) { failed(e, "את משחקי היום"); }
+}
+
+function renderToday() {
+  const rows = todayRows || [];
+  const fv = rows.filter((m) => !/^circle/.test(m.mode || "")).length, ci = rows.length - fv;
+  const ended = rows.filter((m) => !["live", "unknown"].includes(outcomeOf(m).key));
+  const ok = rows.filter((m) => outcomeOf(m).key === "completed").length;
+  const bad = rows.filter(problemOf);
+  const left = bad.filter((m) => ["abandoned", "left", "forfeit"].includes(m.outcome)).length;
+  const closed = bad.filter((m) => ["quit", "error"].includes(m.outcome)).length;
+  const lost = bad.filter((m) => +m.disconnects > 0).length;
+  const errs = bad.filter((m) => +m.criticals > 0 || +m.fails > 0).length;
+  const liveNow = rows.filter((m) => outcomeOf(m).key === "live").length;
+  const rtts = rows.map((m) => +m.rtt_ms).filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+  const med = rtts.length ? rtts[Math.floor((rtts.length - 1) / 2)] : null;
+  const q = rttQ(med);
+  const tiles = [
+    tile("משחקים היום", num(rows.length), rows.length ? `פוצ׳יוולי ${num(fv)} · מעגלים ${num(ci)}${liveNow ? ` · ${num(liveNow)} עכשיו` : ""}` : "עוד לא שיחקו היום",
+         { cls: "tile--accent" }),
+    tile("הסתיימו כרגיל", num(ok), ended.length ? `${pct(ok, ended.length)} מהמשחקים שנגמרו היום` : "אין עדיין משחק שנגמר",
+         { hint: "משחקים שהגיעו לסוף שלהם בלי שאף אחד עזב או נקטע" }),
+    tile("משחקים עם בעיה", num(bad.length),
+         bad.length ? [left && `עזבו באמצע ${num(left)}`, closed && `נסגרו או נקטעו ${num(closed)}`, lost && `ניתוק ${num(lost)}`, errs && `שגיאה ${num(errs)}`].filter(Boolean).join(" · ")
+                    : "אף משחק לא נקטע היום",
+         { cls: bad.length ? "tile--warn" : "", hint: "שחקן עזב באמצע, האפליקציה נסגרה או נקטעה, טלפון איבד חיבור, או טלפון דיווח על שגיאה" }),
+    tile("חיבור טיפוסי", med === null ? "–" : L(`${nf.format(Math.round(med))} ms`),
+         q ? `${q[0]} · זמן התגובה בין הטלפונים` : "אין עדיין מדידה היום",
+         { cls: q ? "tile--" + q[1] : "", hint: "זמן הלוך-חזור בין הטלפונים, החציון של משחקי היום (חצי מהמשחקים היו מהירים מזה). עד 120 ms טוב, מעל 220 ms מורגש במשחק" }),
+  ];
+  const o = obj(onlineToday);
+  if (onlineToday && isNum(o.searched)) {
+    tiles.push(tile("חיפשו יריב היום", num(o.searched), isNum(o.players) ? `טלפונים · ${num(o.players)} מהם סיימו משחק` : "טלפונים שלחצו על חיפוש",
+                    { hint: "טלפונים (לא חיפושים) שהתחילו לחפש יריב היום, מחצות" }));
+  }
+  $("today").replaceChildren(...tiles);
+  $("today-meta").textContent = `מחצות לפי שעון ישראל · רק עותקים מהחנות · לפי מה שהטלפונים דיווחו (מגיע תוך כדקה)`;
+  $("today-list").replaceChildren(table(matchCols({ clock: true }), rows.slice(0, 100),
+    { empty: "עוד לא היו היום משחקי אונליין.", tall: true, rowClass: (r) => problemOf(r) ? "is-bad" : "" }));
+}
+
+// ---- Overview: now (the server) and the engineer's numbers (folded) ----------------------------------------------
+
+async function loadOverview() {
+  const f = form("f-overview");
+  try {
+    const d = await rpc("admin_mp_overview", { p_env: STORE_ENV, p_build: null, p_hours: +(f.hours || 24) });
     if (!signedIn || view !== "overview") return;
     renderOverview(d);
-    $("stamp").textContent = DEMO ? "נתוני דוגמה" : `עודכן ${clock(d.updated_at)}`;
   } catch (e) { failed(e, "את הסקירה"); }
 }
 
 function renderOverview(d) {
   const s = obj(d.server), c = obj(d.client), rtt = obj(c.rtt), rl = obj(c.rate_limited), oi = obj(c.open_issues);
-  const scope = [d.env ? envName(d.env) : "כל הסביבות", d.build_number ? `build ${d.build_number}` : "כל הבילדים"].join(" · ");
-  $("ov-meta").textContent = `עודכן ${clock(d.updated_at)} · ${scope} · טלמטריה מאז ${when(d.since)} (${num(d.hours)} שע׳)`;
   $("ov-server").replaceChildren(
-    tile("מחוברים עכשיו", num(s.online_now), "שחקנים שהשרת ראה לאחרונה", { src: "server", live: true }),
-    tile("מחפשים משחק", num(s.searching), `${num(s.searching_players)} שחקנים בתור`, { src: "server" }),
-    tile("משחקים פעילים", num(s.active_matches), `התחילו ב-${num(s.active_window_min)} הדקות האחרונות`, { src: "server" }),
-    tile("שודכו לאחרונה", num(s.matched_recent), `ב-${num(s.active_window_min)} הדקות האחרונות`, { src: "server" }));
+    tile("מחוברים למשחק", num(s.online_now), "כל מי שהמשחק פתוח אצלו עכשיו", { live: true, cls: "tile--live" }),
+    tile("מחפשים יריב", num(s.searching), `${num(s.searching_players)} שחקנים מחכים בתור`),
+    tile("משחקים שהתחילו", num(s.active_matches), `ב-${num(s.active_window_min)} הדקות האחרונות`),
+    tile("נמצאו יריבים", num(s.matched_recent), `שידוכים ב-${num(s.active_window_min)} הדקות האחרונות`));
+  const hours = num(d.hours);
+  $("ov-meta").textContent = `מאז ${when(d.since)} (${hours} שעות) · רק טלפונים שמסומנים כגרסת חנות · עודכן ${clock(d.updated_at)}`;
   $("ov-client").replaceChildren(
-    tile("משחקים", num(c.matches), `${num(c.completed)} הושלמו · ${num(c.completed_today)} היום`),
-    tile("משחקים עם חריגת סנכרון", num(c.sync_anomaly_matches), "קפיצות כדור/גוף, תוצאה לא תואמת…", { warn: +c.sync_anomaly_matches > 0 }),
-    tile("ניתוקים", num(c.disconnects), `${num(c.reconnects)} חיבורים מחדש`, { warn: +c.disconnects > 0 }),
-    tile("חיפושים שנכשלו", num(c.failed_searches), "שידוך שלא הצליח"),
-    tile("הצטרפויות שנכשלו", num(c.failed_joins), `${num(c.game_not_found)} מהן GameNotFound`, { warn: +c.failed_joins > 0 }),
-    tile("שגיאות קריטיות", num(c.critical_errors), `${num(c.warnings)} אזהרות`, { crit: +c.critical_errors > 0 }),
-    tile("RTT", isNum(rtt.avg_ms) ? L(`${n1(rtt.avg_ms)} ms`) : "–", `p95 ${ms(rtt.p95_ms)} · ${num(rtt.samples)} דגימות (${str(rtt.source)})`),
-    tile("תקלות פתוחות", num(oi.total), `${num(oi.critical)} קריטיות`, { crit: +oi.critical > 0 }),
-    tile("נחסמו בהגבלת קצב", num(rl.events), `אירועים · ${num(rl.installs)} מכשירים`, { warn: +rl.events > 0 }));
+    tile("משחקים בתקופה", num(c.matches), `${num(c.completed)} הסתיימו כרגיל`),
+    tile("משחקים עם קפיצות", num(c.sync_anomaly_matches), "הכדור או שחקן קפצו, או שהתוצאה לא תאמה בין הטלפונים", { cls: +c.sync_anomaly_matches > 0 ? "tile--warn" : "" }),
+    tile("ניתוקים", num(c.disconnects), `${num(c.reconnects)} חזרו למשחק`, { cls: +c.disconnects > 0 ? "tile--warn" : "" }),
+    tile("חיפושים שנכשלו", num(c.failed_searches), "חיפוש יריב שלא הצליח"),
+    tile("הצטרפויות שנכשלו", num(c.failed_joins), `${num(c.game_not_found)} מהן: המשחק כבר לא היה קיים`, { cls: +c.failed_joins > 0 ? "tile--warn" : "" }),
+    tile("שגיאות קריטיות", num(c.critical_errors), `ועוד ${num(c.warnings)} אזהרות`, { cls: +c.critical_errors > 0 ? "tile--crit" : "" }),
+    tile("חיבור ממוצע", isNum(rtt.avg_ms) ? L(`${n1(rtt.avg_ms)} ms`) : "–", `95% מהמדידות עד ${ms(rtt.p95_ms)} · ${num(rtt.samples)} מדידות`),
+    tile("תקלות פתוחות", num(oi.total), `${num(oi.critical)} מהן קריטיות`, { cls: +oi.critical > 0 ? "tile--crit" : "" }),
+    tile("דיווחים שנחסמו", num(rl.events), `טלפון ששלח יותר מדי דיווחים · ${num(rl.installs)} טלפונים`, { cls: +rl.events > 0 ? "tile--warn" : "" }));
   const fails = Object.entries(obj(c.fails_by_kind)).map(([kind, n]) => ({ kind, n })).sort((a, b) => (+b.n || 0) - (+a.n || 0));
-  $("ov-cards").replaceChildren(card("כישלונות לפי סוג", "mp_fail בתקופה", table([
-    { label: "kind", get: (r) => ltr(r.kind) }, { label: "פעמים", get: (r) => r.n, num: true }], fails, { empty: "אין כישלונות." }), { src: "client" }));
+  $("ov-cards").replaceChildren(card("כישלונות לפי סוג", "חיפוש יריב או הצטרפות שלא הצליחו, בתקופה", table([
+    { label: "מה נכשל", get: (r) => kindName(r.kind), raw: (r) => r.kind }, { label: "פעמים", get: (r) => r.n, num: true }],
+    fails, { empty: "אין כישלונות." })));
 }
 
 $("f-overview").addEventListener("submit", (e) => { e.preventDefault(); loadOverview(); });
@@ -281,37 +483,25 @@ $("f-overview").addEventListener("change", () => loadOverview());
 
 // ---- Live -------------------------------------------------------------------------------------------------------
 
-const scoreText = (s) => { const o = obj(s); return (o.a === undefined && o.b === undefined) || s === null ? "–" : `${str(o.a)}:${str(o.b)}`; };
+const SERVER_STATUS = { pending: "בתהליך", settled: "הוכרע", cancelled: "בוטל", canceled: "בוטל", void: "בוטל", decided: "הוכרע" };
 
 async function loadLive() {
   try {
     const d = await rpc("admin_mp_live");
     if (!signedIn || view !== "overview") return;
-    $("live-stamp").textContent = `עודכן ${clock(d.updated_at)} · חלון ${num(d.window_s)} שנ׳`;
-    const matches = arr(d.matches).filter(fromStoreEnv), only = arr(d.server_only);
+    $("live-stamp").textContent = `עודכן ${clockS(d.updated_at)}`;
+    const matches = arr(d.matches).filter((m) => fromStoreEnv(m) && matchStore(m)), only = arr(d.server_only);
+    const cols = matchCols().filter((c) => !["מתי", "איך נגמר", "ניתוקים"].includes(c.label));
     const box = $("live");
-    box.replaceChildren(
-      table([
-        { label: "match_id", get: (r) => matchLink(r.match_id) },
-        { label: "מצב", get: (r) => r.mode }, { label: "מקום", get: (r) => r.venue },
-        { label: "סביבה · בילד", get: (r) => `${envName(r.env)} · ${str(r.build_number)}` },
-        { label: "מכשירים", get: (r) => r.players, num: true },
-        { label: "host", get: (r) => obj(r.host).model },
-        { label: "משך", get: (r) => r.duration_s, fmt: duration, num: true },
-        { label: "תוצאה", get: (r) => scoreText(r.score) },
-        { label: "RTT", get: (r) => r.rtt_ms, fmt: ms, num: true },
-        { label: "אזהרות", get: (r) => r.warnings, num: true },
-        { label: "קריטי", get: (r) => r.criticals, num: true },
-        { label: "server", get: (r) => r.server ? `${str(obj(r.server).status)} · ${clock(obj(r.server).created_at)}` : "–" },
-      ], matches, { empty: "אין עכשיו משחקים עם טלמטריה.", rowClass: (r) => +r.criticals > 0 ? "is-on" : "" }));
+    box.replaceChildren(table(cols, matches, { empty: "אין כרגע משחק אונליין.", rowClass: (r) => problemOf(r) ? "is-bad" : "" }));
     if (only.length) {
-      const h = el("h2", "group"); h.append(src("server"), document.createTextNode("התחילו בשרת, אין מהם טלמטריה"));
-      box.append(h, table([
-        { label: "match_id", get: (r) => matchLink(r.match_id) },
-        { label: "סטטוס", get: (r) => r.status }, { label: "בני אדם", get: (r) => r.humans, num: true },
-        { label: "התחיל", get: (r) => r.created_at, fmt: clock }, { label: "משך", get: (r) => r.duration_s, fmt: duration, num: true }], only));
+      box.append(el("h3", "subhead", "התחילו בשרת, עוד אין דיווח מהטלפונים"), table([
+        { label: "התחיל", get: (r) => matchLink(r.match_id, clock(r.created_at)) },
+        { label: "משך", get: (r) => r.duration_s, fmt: duration, num: true },
+        { label: "שחקנים", get: (r) => r.humans, num: true },
+        { label: "מצב בשרת", get: (r) => SERVER_STATUS[r.status] || r.status }], only));
     }
-  } catch (e) { failed(e, "את המשחקים החיים"); }
+  } catch (e) { failed(e, "את המשחקים שמשוחקים עכשיו"); }
 }
 
 // ---- Matches ----------------------------------------------------------------------------------------------------
@@ -324,12 +514,13 @@ function matchFilters() {
 
 async function loadMatches(more) {
   const st = state.matches;
-  if (!more) { st.filters = matchFilters(); st.rows = []; st.next = null; }
+  if (!more) { st.filters = matchFilters(); st.rows = []; st.next = null; st.seen = 0; }
   try {
     const d = await rpc("admin_mp_matches", { p_filters: st.filters, p_limit: 50, p_before: more ? st.next : null });
     if (!signedIn) return;
     if (d.ok === false) { $("matches").replaceChildren(el("p", "notice notice--err", d.error === "bad_filter" ? "מסנן לא תקין (תאריך?)." : `שגיאה: ${str(d.error)}`)); return; }
-    st.rows = st.rows.concat(arr(d.matches)); st.next = d.next_before || null;
+    st.seen += arr(d.matches).length;
+    st.rows = st.rows.concat(arr(d.matches).filter(matchStore)); st.next = d.next_before || null;
     loaded.matches = true;
     renderMatches();
   } catch (e) { failed(e, "את המשחקים"); }
@@ -345,25 +536,16 @@ function moreButton(st, load, noun) {
 
 function renderMatches() {
   const st = state.matches;
-  $("matches").replaceChildren(
-    (() => { const h = el("div", "card__head"); h.append(el("h2", null, "משחקים"), src("client")); return h; })(),
-    el("p", "sub", "מהחדש לישן, לפי האירוע האחרון שהגיע. חריגות = חריגות סנכרון (לא FPS/זיכרון/חום של המכשיר)."),
-    table([
-      { label: "אחרון", get: (r) => r.last_at, fmt: when },
-      { label: "match_id", get: (r) => matchLink(r.match_id) },
-      { label: "מצב", get: (r) => r.mode }, { label: "מקום", get: (r) => r.venue },
-      { label: "סביבה", get: (r) => envName(r.env) }, { label: "בילד", get: (r) => r.build_number },
-      { label: "מכשירים", get: (r) => r.players, num: true },
-      { label: "משך", get: (r) => r.duration_s, fmt: duration, num: true },
-      { label: "תוצאה", get: (r) => scoreText(r.score) }, { label: "סיום", get: (r) => r.outcome },
-      { label: "RTT", get: (r) => r.rtt_ms, fmt: ms, num: true },
-      { label: "אזהרות", get: (r) => r.warnings, num: true }, { label: "קריטי", get: (r) => r.criticals, num: true },
-      { label: "חריגות", get: (r) => r.sync_anomalies, num: true }, { label: "ניתוקים", get: (r) => r.disconnects, num: true },
-      { label: "kinds", get: (r) => arr(r.kinds).join(", "), clip: true },
-    ], st.rows, { empty: "אין משחקים שמתאימים למסננים.", tall: true, rowClass: (r) => +r.criticals > 0 ? "is-on" : "" }),
+  const h = el("div", "card__head"); h.append(el("h2", null, "כל המשחקים"));
+  $("matches").replaceChildren(h,
+    el("p", "sub", "מהחדש לישן, 30 הימים האחרונים (או התאריכים שבחרת). לחיצה על משחק פותחת אותו. בכתום: משחק עם בעיה."),
+    table(matchCols(), st.rows, { empty: "אין משחקים שמתאימים לחיפוש.", tall: true, rowClass: (r) => problemOf(r) ? "is-bad" : "" }),
     moreButton(st, loadMatches, "משחקים"));
 }
 
+for (const v of Object.keys({ stadium: 1, favela: 1, maincourt: 1, mirante: 1, railay: 1, trumpeldor: 1 })) {
+  const o = el("option", null, LB.onlineVenue(v)); o.value = v; $("venue-pick").append(o);
+}
 $("f-matches").addEventListener("submit", (e) => { e.preventDefault(); loadMatches(false); });
 $("f-matches").addEventListener("reset", () => setTimeout(() => loadMatches(false)));
 
@@ -385,9 +567,9 @@ async function loadMatch(id) {
 
 function kv(pairs) {
   const dl = el("dl", "kv");
-  for (const [k, v] of pairs) {
+  for (const [k, v, cls] of pairs) {
     const d = el("div"); d.append(el("dt", null, k));
-    const dd = el("dd"); if (v instanceof Node) dd.append(v); else dd.textContent = str(v);
+    const dd = el("dd", cls || null); if (v instanceof Node) dd.append(v); else dd.textContent = str(v);
     d.append(dd); dl.append(d);
   }
   return dl;
@@ -398,8 +580,11 @@ function devicesOf(d) {
   const byId = new Map(list.map((x) => [String(x.install_id), x]));
   return { list, byId };
 }
-const devName = (x, host) => `${x.slot !== undefined && x.slot !== null ? "S" + x.slot : "?"} · ${str(x.device_model)}${host && String(host) === String(x.install_id) ? " · host" : ""}`;
+const ROLE = { host: "מארח", joiner: "מצטרף", client: "מצטרף" };
+const devName = (x, host) => `${LB.device(x.device_model)}${(x.role === "host") || (host && String(host) === String(x.install_id)) ? " · מארח" : ""}`;
 function chip(x, text) { const c = el("span", "chip", text); c.style.setProperty("--dev", x ? x.color : "#6f8794"); return c; }
+const WINNER = { a: "צד א׳", b: "צד ב׳", draw: "תיקו" };
+const WHY = { score: "לפי התוצאה", left: "שחקן עזב", timeout: "נגמר הזמן", forfeit: "הפסד טכני", afk: "שחקן לא זז" };
 
 function renderMatch() {
   const d = state.match, m = obj(d.match), srv = obj(d.server), id = d.match_id;
@@ -408,107 +593,125 @@ function renderMatch() {
   if (!picked.length) picked = list.slice(0, 4).map((x) => String(x.install_id));
 
   const head = el("div", "mhead");
-  const h1 = el("h1"); h1.append(ltr(id));
+  const titles = el("div", "mhead__t");
+  titles.append(el("h1", null, d.match ? matchName(m) : "משחק אונליין"));
+  if (d.match) titles.append(el("p", "sub", [people(m.players), when(m.first_at)].filter(Boolean).join(" · ")));
   const actions = el("div", "actions");
   const back = el("a", "ghost", "→ כל המשחקים"); back.href = "#matches";
-  const exp = el("button", "btn", "ייצוא לסוכן · Export for agent"); exp.type = "button";
+  const exp = el("button", "ghost", "הורדת כל הנתונים"); exp.type = "button";
+  exp.title = "קובץ JSON מלא של המשחק, לניתוח של מהנדס או סוכן";
   exp.addEventListener("click", () => exportMatch(id, exp));
   actions.append(back, exp);
-  head.append(h1, actions);
+  head.append(titles, actions);
 
   const parts = [head];
   if (d.ok === false && !srv.online_match && !srv.mm_match) {
-    parts.push(el("p", "notice notice--err", "לא נמצא משחק עם המזהה הזה (לא בטלמטריה ולא בשרת)."));
+    parts.push(el("p", "notice notice--err", "לא נמצא משחק עם המזהה הזה."));
     box.replaceChildren(...parts); return;
   }
 
   const grid = el("div", "grid");
-  grid.append(card("המשחק", "מה שהמכשירים דיווחו", d.match ? kv([
-    ["מצב", m.mode], ["מקום", m.venue], ["סביבה", envName(m.env)], ["בילד", m.build_number],
-    ["התחלה", when(m.first_at)], ["אחרון", when(m.last_at)], ["משך", duration(m.duration_s)],
-    ["תוצאה", scoreText(m.score)], ["סיום", m.outcome], ["מכשירים", num(m.players)],
-    ["host", (() => { const h = byId.get(String(m.host_install)); return h ? chip(h, devName(h)) : str(m.host_install); })()],
-    ["mm_id", m.mm_id ? ltr(m.mm_id) : "–"], ["אירועים", num(m.events)], ["אזהרות", num(m.warnings)], ["קריטי", num(m.criticals)],
-    ["כישלונות", num(m.fails)], ["חריגות (סנכרון)", `${num(m.anomalies)} (${num(m.sync_anomalies)})`],
-    ["ניתוקים / חזרות", `${num(m.disconnects)} / ${num(m.reconnects)}`], ["RTT", ms(m.rtt_ms)],
-    ["kinds", arr(m.kinds).join(", ") || "–"]]) : el("p", "empty", "אין טלמטריה מהמשחק הזה."), { src: "client", wide: true }));
-  const om = obj(srv.online_match), mm = obj(srv.mm_match);
-  grid.append(card("השרת", "online_matches + mm_matches", kv([
-    ["סטטוס", om.status], ["outcome", om.outcome], ["מנצח", om.winner], ["נוצר", when(om.created_at)], ["הוכרע", when(om.decided_at)],
-    ["why", om.why], ["שידוך", mm.match_id ? ltr(mm.match_id) : "–"], ["מקום", mm.venue], ["צד A / B", mm.match_id ? `${num(mm.side_a)} / ${num(mm.side_b)}` : "–"]]),
-    { src: "server" }));
+  if (d.match) {
+    const q = rttQ(m.rtt_ms), v = versionOf(m);
+    grid.append(card("סיכום", "לפי מה שהטלפונים דיווחו", kv([
+      ["התחיל", when(m.first_at)], ["משך", duration(m.duration_s)], ["תוצאה", scoreText(m.score)],
+      ["איך נגמר", outcomeBadge(m)],
+      ["חיבור", q ? `${ms(m.rtt_ms)} · ${q[0]}` : "–", q ? q[1] : ""],
+      ["ניתוקים", +m.disconnects > 0 ? `${num(m.disconnects)} (חזרו ${num(m.reconnects)})` : "אין", +m.disconnects > 0 ? "q-bad" : ""],
+      ["בעיות שדווחו", issuesIn(m) ? issuesHint(m) : "אין", +m.criticals > 0 || +m.fails > 0 ? "q-bad" : issuesIn(m) ? "q-mid" : ""],
+      ["גרסה", `${v.text} · ${v.store}`]]), { wide: true }));
+  } else grid.append(card("סיכום", null, el("p", "empty", "הטלפונים עוד לא דיווחו על המשחק הזה."), { wide: true }));
+  const om = obj(srv.online_match);
+  grid.append(card("מה השרת רשם", "הרשומה של המשחק בשרת (שם נקבע מי ניצח)", srv.online_match ? kv([
+    ["מצב", SERVER_STATUS[om.status] || str(om.status)], ["מנצח", WINNER[om.winner] || str(om.winner)],
+    ["סיבה", WHY[om.why] || str(om.why)], ["התחיל", when(om.created_at)], ["הוכרע", when(om.decided_at)]])
+    : el("p", "empty", "לשרת אין רשומה של המשחק הזה.")));
   parts.push(grid);
 
-  // Devices side by side
   parts.push(compareCard(list, m.host_install));
-  // The timeline
-  parts.push(timelineCard(d, list, byId, m.host_install));
 
-  // Issues, reports, traces, net summaries
   const more = el("div", "grid");
-  more.append(card("תקלות מקושרות", null, issuesTable(arr(d.issues), false), { src: "client", wide: true }));
-  more.append(card("דיווחי שחקנים", null, table([
-    { label: "ref", get: (r) => ltr(r.ref) }, { label: "מתי", get: (r) => r.created_at, fmt: when },
-    { label: "טקסט", get: (r) => r.text, clip: true }, { label: "מכשיר", get: (r) => r.device_model },
-    { label: "build", get: (r) => r.build_number },
-    { label: "trace", get: (r) => r.trace_bytes ? `${kb(r.trace_bytes)}${r.trace_dropped ? " (נחתך)" : ""}` : "–" }],
-    arr(d.reports), { empty: "אין דיווחים על המשחק." }), { src: "client" }));
-  more.append(card("Traces", "ה-ring buffer בחריגה קשה או בדיווח. התוכן המלא בייצוא.", table([
-    { label: "מתי", get: (r) => r.received_at, fmt: clock },
-    { label: "מכשיר", get: (r) => { const x = byId.get(String(r.install_id)); return chip(x, x ? devName(x) : `S${str(r.slot)}`); } },
-    { label: "סיבה", get: (r) => obj(r.props).trace_reason ?? obj(r.props).reason },
-    { label: "גודל", get: (r) => { const b = obj(r.props)._trace_bytes; return kb(b); } }],
-    arr(d.traces), { empty: "אין traces." }), { src: "client" }));
-  more.append(card("online_net_summary", "סיכומי הרשת הקיימים של אותם מכשירים", table([
-    { label: "מכשיר", get: (r) => { const x = byId.get(String(r.install_id)); return chip(x, x ? devName(x) : "?"); } },
-    { label: "מתי", get: (r) => r.received_at, fmt: clock },
-    { label: "props", get: (r) => propsLine(r.props), clip: true }], arr(d.online_net_summary), { empty: "אין." }), { src: "client", wide: true }));
+  more.append(card("תקלות במשחק הזה", null, issuesTable(arr(d.issues), false), { wide: true }));
+  more.append(card("דיווחי שחקנים על המשחק", null, table([
+    { label: "מתי", get: (r) => r.created_at, fmt: when },
+    { label: "מה כתבו", get: (r) => r.text || "(בלי טקסט)", clip: true },
+    { label: "טלפון", get: (r) => LB.device(r.device_model) }],
+    arr(d.reports), { empty: "אף שחקן לא דיווח על המשחק." })));
   parts.push(more);
+
+  parts.push(techBox("פרטים טכניים", "מזהים, ציר הזמן של האירועים, יומני מצב", () => matchTech(d, list, byId, m)));
   box.replaceChildren(...parts);
 }
 
+// Everything an engineer needs about one match, built when the box is opened.
+function matchTech(d, list, byId, m) {
+  const srv = obj(d.server), om = obj(srv.online_match), mm = obj(srv.mm_match);
+  const ids = card("מזהים וספירות", null, kv([
+    ["מזהה משחק", ltr(d.match_id)], ["מזהה שידוך", mm.match_id || m.mm_id ? ltr(mm.match_id || m.mm_id) : "–"],
+    ["אירועים", num(m.events)], ["חריגות (מהן סנכרון)", `${num(m.anomalies)} (${num(m.sync_anomalies)})`],
+    ["סוגי אירועים", arr(m.kinds).length ? ltr(arr(m.kinds).join(", ")) : "–"],
+    ["צדדים בשידוך", mm.match_id ? `${num(mm.side_a)} / ${num(mm.side_b)}` : "–"],
+    ["תוצאה בשרת (outcome)", str(om.outcome)]]), { wide: true });
+  const devs = card("הטלפונים: מזהים", null, table([
+    { label: "טלפון", get: (r) => chip(r, devName(r)) },
+    { label: "מזהה התקנה", get: (r) => ltr(str(r.install_id)) },
+    { label: "commit", get: (r) => ltr(str(r.commit)) },
+    { label: "מקום במשחק", get: (r) => isNum(r.slot) ? r.slot : "–", num: true }], list, { empty: "אין טלפונים." }), { wide: true });
+  const traces = card("יומני מצב", "נשמרים כשטלפון מזהה בעיה קשה או כששחקן מדווח. התוכן המלא בקובץ ההורדה.", table([
+    { label: "טלפון", get: (r) => { const x = byId.get(String(r.install_id)); return chip(x, x ? devName(x) : "?"); } },
+    { label: "מתי", get: (r) => r.received_at, fmt: clockS },
+    { label: "סיבה", get: (r) => obj(r.props).trace_reason ?? obj(r.props).reason },
+    { label: "גודל", get: (r) => kb(obj(r.props)._trace_bytes) }],
+    arr(d.traces), { empty: "אין יומני מצב." }));
+  const net = card("סיכומי רשת", "online_net_summary של אותם טלפונים", table([
+    { label: "טלפון", get: (r) => { const x = byId.get(String(r.install_id)); return chip(x, x ? devName(x) : "?"); } },
+    { label: "מתי", get: (r) => r.received_at, fmt: clockS },
+    { label: "ערכים", get: (r) => propsLine(r.props), clip: true }], arr(d.online_net_summary), { empty: "אין." }));
+  const g = el("div", "grid"); g.append(ids, devs, traces, net);
+  return [g, timelineCard(d, list, byId, m.host_install)];
+}
+
+// The phones side by side: one column a phone, the worst value of each row in orange.
 const METRICS = [
-  ["device_model", "דגם"], ["os_version", "מערכת"], ["platform", "פלטפורמה"], ["app_version", "גרסה"], ["build_number", "build"],
-  ["commit", "commit"], ["env", "env"], ["role", "תפקיד"], ["events", "אירועים", num],
-  ["fps_avg", "FPS ממוצע", n1, -1], ["fps_min", "FPS מינימום", n1, -1], ["frame_max_ms", "פריים ארוך ביותר", ms, 1],
-  ["mem_footprint_max_mb", "זיכרון מקס׳ (MB)", num, 1], ["mem_available_min_mb", "זיכרון פנוי מינ׳ (MB)", num, -1],
-  ["thermal_max", "חום מקס׳", thermal, 1], ["rtt_avg_ms", "RTT ממוצע", ms, 1], ["rtt_p95_ms", "RTT p95", ms, 1],
-  ["jitter_ms", "ג׳יטר", ms, 1], ["loss_pct", "איבוד חבילות %", n1, 1], ["disconnects", "ניתוקים", num, 1],
-  ["reconnects", "חיבורים מחדש", num, 1], ["ball_corrections", "תיקוני כדור", num, 1], ["body_corrections", "תיקוני גוף", num, 1],
-  ["errors", "שגיאות", num, 1], ["warnings", "אזהרות", num, 1], ["anomalies", "חריגות", num, 1],
-  ["first_at", "אירוע ראשון", clock], ["last_at", "אירוע אחרון", clock]];
+  ["os_version", "מערכת", (v) => LB.os(v)], ["app_version", "גרסה"],   // the role (מארח / מצטרף) is under each phone's name
+  ["rtt_avg_ms", "חיבור ממוצע", ms, 1], ["rtt_p95_ms", "חיבור ברגעים גרועים", ms, 1], ["jitter_ms", "תנודות בחיבור", ms, 1],
+  ["loss_pct", "מידע שאבד (%)", n1, 1], ["disconnects", "ניתוקים", num, 1], ["reconnects", "חזרו למשחק", num, 1],
+  ["fps_avg", "FPS ממוצע (חלקות)", n1, -1], ["fps_min", "FPS הכי נמוך", n1, -1], ["frame_max_ms", "תקיעה הכי ארוכה", ms, 1],
+  ["mem_footprint_max_mb", "זיכרון בשימוש (MB)", num, 1], ["mem_available_min_mb", "זיכרון פנוי (MB)", num, -1],
+  ["thermal_max", "חום הטלפון", thermal, 1], ["ball_corrections", "תיקוני כדור", num, 1], ["body_corrections", "תיקוני שחקנים", num, 1],
+  ["warnings", "אזהרות", num, 1], ["errors", "שגיאות", num, 1], ["first_at", "דיווח ראשון", clockS], ["last_at", "דיווח אחרון", clockS]];
 
 function compareCard(list, host) {
   const c = el("article", "card wide");
-  const h = el("div", "card__head"); h.append(el("h2", null, "השוואת מכשירים"), src("client")); c.append(h);
-  if (!list.length) { c.append(el("p", "empty", "אין מכשירים.")); return c; }
-  c.append(el("p", "sub", "בחרו 2–4 מכשירים. בכתום: הגרוע מביניהם בשורה."));
-  const pick = el("div", "devpick");
-  for (const x of list) {
-    const lab = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = picked.includes(String(x.install_id));
-    cb.addEventListener("change", () => {
-      const k = String(x.install_id);
-      if (cb.checked) { if (picked.length >= 4) { cb.checked = false; status("אפשר להשוות עד 4 מכשירים."); return; } picked.push(k); }
-      else picked = picked.filter((p) => p !== k);
-      status(""); c.replaceWith(compareCard(list, host));
-    });
-    lab.append(cb, chip(x, devName(x, host)));
-    pick.append(lab);
+  const h = el("div", "card__head"); h.append(el("h2", null, "הטלפונים במשחק")); c.append(h);
+  if (!list.length) { c.append(el("p", "empty", "אין דיווח מהטלפונים.")); return c; }
+  c.append(el("p", "sub", "טור לכל טלפון. בכתום: הגרוע מביניהם באותה שורה. \"חיבור\" = זמן הלוך-חזור בין הטלפונים; \"תיקוני כדור / שחקנים\" = כמה פעמים הטלפון היה צריך להזיז אותם למקום הנכון."));
+  if (list.length > 4) {   // a room of more than 4 phones: pick up to 4
+    const pick = el("div", "devpick");
+    for (const x of list) {
+      const lab = el("label"); const cb = el("input"); cb.type = "checkbox"; cb.checked = picked.includes(String(x.install_id));
+      cb.addEventListener("change", () => {
+        const k = String(x.install_id);
+        if (cb.checked) { if (picked.length >= 4) { cb.checked = false; status("אפשר להשוות עד 4 טלפונים."); return; } picked.push(k); }
+        else picked = picked.filter((p) => p !== k);
+        status(""); c.replaceWith(compareCard(list, host));
+      });
+      lab.append(cb, chip(x, devName(x, host)));
+      pick.append(lab);
+    }
+    c.append(pick);
   }
-  c.append(pick);
-  const cols = list.filter((x) => picked.includes(String(x.install_id)));
-  if (!cols.length) { c.append(el("p", "empty", "לא נבחר מכשיר.")); return c; }
+  const cols = list.length > 4 ? list.filter((x) => picked.includes(String(x.install_id))) : list;
+  if (!cols.length) { c.append(el("p", "empty", "לא נבחר טלפון.")); return c; }
   const t = el("table", "cmp");
   const hr = el("tr"); hr.append(el("th", null, ""));
-  for (const x of cols) { const th = el("th"); th.append(chip(x, devName(x, host))); hr.append(th); }
+  for (const x of cols) { const th = el("th"); th.append(chip(x, LB.device(x.device_model)), el("span", "raw", ROLE[x.role] || (host && String(host) === String(x.install_id) ? "מארח" : ""))); hr.append(th); }
   const thead = el("thead"); thead.append(hr); t.append(thead);
   const body = el("tbody");
-  const idRow = el("tr"); idRow.append(el("th", null, "install_id")); idRow.firstChild.scope = "row";
-  for (const x of cols) { const td = el("td"); td.append(ltr(String(x.install_id ?? "").slice(0, 8) + "…")); td.title = str(x.install_id); idRow.append(td); }
-  body.append(idRow);
   for (const [key, label, fmt, dir] of METRICS) {
-    const tr = el("tr"); const th = el("th", null, label); th.scope = "row"; tr.append(th);
     const vals = cols.map((x) => x[key]);
+    if (vals.every((v) => v === null || v === undefined || v === "")) continue;   // a row nobody reported
+    const tr = el("tr"); const th = el("th", null, label); th.scope = "row"; tr.append(th);
     let worst = null;
     if (dir && cols.length > 1) {
       const nums = vals.filter(isNum).map(Number);
@@ -534,17 +737,17 @@ function propsLine(p, skip = []) {
 
 function timelineCard(d, list, byId, host) {
   const c = el("article", "card wide");
-  const h = el("div", "card__head"); h.append(el("h2", null, "ציר זמן משולב"), src("client")); c.append(h);
-  c.append(el("p", "sub", "לפי tick ושעון מתוקן (at_ms = שעון המכשיר פחות ההפרש שלו מה-host). הזמן יחסי לאירוע הראשון; מעבר עכבר מראה את השעה."));
+  const h = el("div", "card__head"); h.append(el("h2", null, "ציר הזמן של האירועים")); c.append(h);
+  c.append(el("p", "sub", "כל מה שהטלפונים שלחו, לפי סדר המשחק (tick) ושעון מתוקן לשעון המארח. הזמן יחסי לאירוע הראשון; מעבר עכבר מראה את השעה. לחיצה על שורה פותחת את הערכים."));
   const tl = arr(d.timeline);
-  if (d.timeline_truncated) c.append(el("p", "notice", `מוצגים ${num(tl.length)} האירועים הראשונים בלבד. הייצוא כולל יותר (עד 5,000).`));
+  if (d.timeline_truncated) c.append(el("p", "notice", `מוצגים ${num(tl.length)} האירועים הראשונים בלבד. קובץ ההורדה כולל עד 5,000.`));
 
   const tools = el("div", "tl-tools");
-  const g = el("label"); const gcb = el("input"); gcb.type = "checkbox"; gcb.checked = tlGroup; g.append(gcb, document.createTextNode("קיבוץ לפי מכשיר (install_id)"));
+  const g = el("label"); const gcb = el("input"); gcb.type = "checkbox"; gcb.checked = tlGroup; g.append(gcb, document.createTextNode("טור לכל טלפון"));
   const sl = el("label", null, "חומרה"); const sel = el("select");
-  for (const [v, t] of [["", "הכל"], ["warning", "warning ומעלה"], ["critical", "critical"]]) { const o = el("option", null, t); o.value = v; o.selected = v === tlSev; sel.append(o); }
+  for (const [v, t] of [["", "הכל"], ["warning", "אזהרה ומעלה"], ["critical", "רק קריטי"]]) { const o = el("option", null, t); o.value = v; o.selected = v === tlSev; sel.append(o); }
   sl.append(sel);
-  const fl = el("label", null, "kind"); const find = el("input"); find.type = "search"; find.placeholder = "mp_anomaly, ball_snap…"; find.value = tlFind; fl.append(find);
+  const fl = el("label", null, "חיפוש"); const find = el("input"); find.type = "search"; find.placeholder = "mp_anomaly, rtt_spike…"; find.value = tlFind; fl.append(find);
   const legend = el("div", "devpick"); for (const x of list) legend.append(chip(x, devName(x, host)));
   tools.append(g, sl, fl);
   c.append(tools, legend);
@@ -561,11 +764,11 @@ function timelineCard(d, list, byId, host) {
     const x = byId.get(String(e.install_id));
     const li = el("li", "sev-" + CLASS_SAFE(e.severity));
     li.style.setProperty("--dev", x ? x.color : "#6f8794");
-    const t = el("span", "t", rel(e.at_ms)); t.title = `at ${clock(+e.at_ms)} · received ${clock(e.received_at)} · mono ${str(e.mono_ms)}`;
+    const t = el("span", "t", rel(e.at_ms)); t.title = `at ${clockS(+e.at_ms)} · received ${clockS(e.received_at)} · mono ${str(e.mono_ms)}`;
     const k = el("span", "k");
     const p = obj(e.props);
     const sub = p.kind !== undefined && typeof p.kind !== "object" ? ` · ${short(p.kind)}` : "";
-    k.append(chip(x, x ? `S${str(x.slot)}` : "?"), ltr(str(e.kind) + sub, "kind"));
+    k.append(chip(x, x ? LB.device(x.device_model) : "?"), ltr(str(e.kind) + sub, "kind"));
     if (e.severity && e.severity !== "info") k.append(sev(e.severity));
     const pr = el("div", "p");
     const line = propsLine(p, ["clock_offset_ms"]);
@@ -620,15 +823,15 @@ async function exportMatch(id, btn) {
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     status(`הורד ${a.download} (${kb(blob.size)}).`);
-  } catch (e) { failed(e, "את הייצוא"); }
+  } catch (e) { failed(e, "את ההורדה"); }
   finally { btn.disabled = false; btn.textContent = label; }
 }
 
 // ---- Issues -----------------------------------------------------------------------------------------------------
 
-// open -> ack / resolve; ack -> resolve / reopen; resolved -> reopen.
-const NEXT_STATUS = { open: [["ack", "ack"], ["resolved", "resolve"]], ack: [["resolved", "resolve"], ["open", "reopen"]],
-                      resolved: [["open", "reopen"]] };
+// open -> "ראיתי" / "טופל"; ack -> "טופל" / "פתיחה מחדש"; resolved -> "פתיחה מחדש".
+const NEXT_STATUS = { open: [["ack", "ראיתי"], ["resolved", "טופל"]], ack: [["resolved", "טופל"], ["open", "פתיחה מחדש"]],
+                      resolved: [["open", "פתיחה מחדש"]] };
 function issueActions(r, after) {
   const box = el("span", "filters__actions");
   for (const [st, label] of NEXT_STATUS[r.status] || NEXT_STATUS.open) {
@@ -639,17 +842,16 @@ function issueActions(r, after) {
   return box;
 }
 
+const sampleMatch = (r) => r.match_id || arr(r.sample_matches)[0] || null;
 function issuesTable(rows, actions = true) {
   return table([
-    { label: "#", get: (r) => issueLink(r.id) },
-    { label: "חומרה", get: (r) => sev(r.severity) }, { label: "סטטוס", get: (r) => statusBadge(r.status) },
-    { label: "kind", get: (r) => ltr(str(r.kind)) }, { label: "כותרת", get: (r) => r.title, clip: true },
-    { label: "סביבה", get: (r) => envName(r.env) }, { label: "build", get: (r) => r.build_number },
+    { label: "מה קרה", get: (r) => issueLink(r.id, kindName(r.kind)), raw: titleLine },
+    { label: "חומרה", get: (r) => sev(r.severity) }, { label: "מצב", get: (r) => statusBadge(r.status) },
     { label: "פעמים", get: (r) => r.count, num: true },
-    { label: "ראשון", get: (r) => r.first_seen, fmt: when }, { label: "אחרון", get: (r) => r.last_seen, fmt: when },
-    { label: "משחק", get: (r) => r.match_id ? matchLink(r.match_id) : (arr(r.sample_matches)[0] ? matchLink(arr(r.sample_matches)[0]) : "–") },
-    { label: "רגרסיה של", get: (r) => r.regression_of ? issueLink(r.regression_of) : "–" },
-    ...(actions ? [{ label: "", get: (r) => issueActions(r, () => renderIssues()) }] : []),
+    { label: "לאחרונה", get: (r) => r.last_seen, fmt: when }, { label: "לראשונה", get: (r) => r.first_seen, fmt: when },
+    { label: "משחק לדוגמה", short: "משחק", get: (r) => sampleMatch(r) ? matchLink(sampleMatch(r), "פתיחה") : "–" },
+    { label: "חזרה של תקלה", short: "חזרה של", hint: "תקלה שסומנה כטופלה וחזרה בגרסה חדשה יותר", get: (r) => r.regression_of ? issueLink(r.regression_of) : "–" },
+    ...(actions ? [{ label: "סימון", get: (r) => issueActions(r, () => renderIssues()) }] : []),
   ], rows, { empty: "אין תקלות.", tall: true, rowClass: (r) => String(r.id) === shownIssue ? "is-on" : "" });
 }
 
@@ -668,8 +870,8 @@ async function loadIssues(more) {
 
 function renderIssues() {
   const st = state.issues;
-  const h = el("div", "card__head"); h.append(el("h2", null, "תקלות"), src("client"));
-  $("issues").replaceChildren(h, el("p", "sub", "חריגות וכישלונות שקובצו לפי kind · env · build. ack = ראינו; resolve = טופל (חזרה בבילד חדש יותר נפתחת כרגרסיה)."),
+  const h = el("div", "card__head"); h.append(el("h2", null, "תקלות"));
+  $("issues").replaceChildren(h, el("p", "sub", "בעיה שחוזרת נאספת לשורה אחת, עם כמה פעמים קרתה. \"ראיתי\" = ראית ואתה מטפל; \"טופל\" = תוקן. אם תקלה שטופלה חוזרת בגרסה חדשה יותר, היא נפתחת שוב כ\"חזרה של\"."),
     issuesTable(st.rows), moreButton(st, loadIssues, "תקלות"));
 }
 
@@ -681,7 +883,7 @@ async function setIssue(id, status_, btn, after) {
     const upd = obj(d.issue);
     for (const r of state.issues.rows) if (String(r.id) === String(upd.id)) Object.assign(r, upd);
     if (state.oneIssue && String(state.oneIssue.id) === String(upd.id)) Object.assign(state.oneIssue, upd);
-    status(`תקלה #${upd.id}: ${upd.status}`);
+    status(`תקלה #${upd.id}: ${ISSUE_STATUS[upd.status] || upd.status}`);
     after?.();
     if (shownIssue) renderOneIssue();
   } catch (e) { failed(e, "את העדכון"); }
@@ -715,17 +917,19 @@ function renderOneIssue() {
   if (!r) { box.replaceChildren(el("p", "notice notice--err", `לא נמצאה תקלה #${shownIssue} (אולי נמחקה אחרי שנה).`)); return; }
   const c = el("article", "card wide");
   const h = el("div", "mhead");
-  const h1 = el("h1"); h1.append(document.createTextNode(`תקלה #${r.id} · `), ltr(str(r.kind)));
+  const t = el("div", "mhead__t");
+  t.append(el("h1", null, `תקלה #${r.id} · ${kindName(r.kind)}`));
+  const title = el("p", "sub", cleanTitle(r.title)); title.dir = "auto"; t.append(title);
   const act = el("div", "actions"); act.append(issueActions(r, () => { if (loaded.issues) renderIssues(); }));
   const close = el("a", "ghost", "סגירה"); close.href = "#issues"; act.append(close);
-  h.append(h1, sev(r.severity), statusBadge(r.status), src("client"), act);
-  const title = el("p", "issue-title", str(r.title)); title.dir = "auto";
-  c.append(h, title);
-  const samples = el("span"); arr(r.sample_matches).forEach((m, i) => { if (i) samples.append(document.createTextNode(", ")); samples.append(matchLink(m)); });
-  c.append(kv([["מקור", r.source], ["סביבה", envName(r.env)], ["בילד", r.build_number], ["פעמים", num(r.count)],
-    ["ראשון", when(r.first_seen)], ["אחרון", when(r.last_seen)], ["משחק", r.match_id ? matchLink(r.match_id) : "–"],
-    ["משחקים לדוגמה", arr(r.sample_matches).length ? samples : "–"], ["רגרסיה של", r.regression_of ? issueLink(r.regression_of) : "–"],
-    ["עודכן על ידי", r.updated_by], ["עודכן", when(r.updated_at)], ["טופל", when(r.resolved_at)]]));
+  h.append(t, act);
+  c.append(h);
+  const samples = el("span"); arr(r.sample_matches).forEach((m, i) => { if (i) samples.append(document.createTextNode(" · ")); samples.append(matchLink(m, `משחק ${i + 1}`)); });
+  c.append(kv([["חומרה", sev(r.severity)], ["מצב", statusBadge(r.status)], ["פעמים", num(r.count)],
+    ["לראשונה", when(r.first_seen)], ["לאחרונה", when(r.last_seen)], ["מאיפה זה הגיע", SOURCES[r.source] || str(r.source)],
+    ["המשחק", r.match_id ? matchLink(r.match_id, "פתיחה") : "–"], ["משחקים לדוגמה", arr(r.sample_matches).length ? samples : "–"],
+    ["חזרה של תקלה", r.regression_of ? issueLink(r.regression_of) : "–"],
+    ["סומן על ידי", r.updated_by], ["סומן", when(r.updated_at)], ["טופל", when(r.resolved_at)], ["קוד", ltr(str(r.kind))]]));
   box.replaceChildren(c);
 }
 
@@ -740,7 +944,9 @@ async function loadReports(more) {
     const d = await rpc("admin_mp_reports", { p_filters: st.filters, p_limit: 30, p_before: more ? st.next : null });
     if (!signedIn) return;
     if (d.ok === false) { $("reports").replaceChildren(el("p", "notice notice--err", d.error === "bad_filter" ? "מסנן לא תקין." : `שגיאה: ${str(d.error)}`)); return; }
-    st.rows = st.rows.concat(arr(d.reports)); st.next = d.next_before || null;
+    st.rows = st.rows.concat(arr(d.reports).filter((r) => LB.store.is({ app_version: r.app_version, build_number: r.build_number ?? "",
+      platform: r.platform, device_model: r.device_model, env: r.env ?? undefined })));
+    st.next = d.next_before || null;
     loaded.reports = true;
     renderReports();
   } catch (e) { failed(e, "את הדיווחים"); }
@@ -752,19 +958,18 @@ function renderReports() {
   for (const r of st.rows) {
     const c = el("article", "card report");
     const h = el("div", "card__head");
-    const t = el("h2"); t.append(ltr(str(r.ref)), document.createTextNode(` · ${when(r.created_at)}`));
-    h.append(t, badge(envName(r.env)));
-    const who = el("div", "meta");
-    who.append(ltr(r.username ? `@${r.username}` : `player ${String(r.player_id ?? "").slice(0, 8)}`));
-    const os = String(r.os_version ?? ""), plat = String(r.platform ?? "");
-    who.append(ltr(`${str(r.device_model)} · ${plat && !os.startsWith(plat) ? plat + " " : ""}${str(os)}`));
-    who.append(ltr(`${str(r.app_version)} (${str(r.build_number)})${r.commit ? " · " + String(r.commit).slice(0, 8) : ""}`));
-    const meta = el("div", "meta");
-    if (r.match_id) { const s = el("span", null, "משחק: "); s.append(matchLink(r.match_id)); meta.append(s); }
-    if (r.issue_id) { const s = el("span", null, "תקלה: "); s.append(issueLink(r.issue_id)); meta.append(s); }
-    meta.append(el("span", null, r.has_trace ? `trace ${kb(+r.trace_bytes || 0)}${r.trace_dropped ? " (נחתך)" : ""}` : (r.trace_dropped ? "trace נחתך" : "בלי trace")));
+    const t = el("h2", null, r.username ? `@${r.username}` : "אורח"); t.dir = "auto";
+    h.append(t, el("span", "stamp", when(r.created_at)));
     const text = el("p", "text", r.text ? String(r.text) : "(בלי טקסט)"); text.dir = "auto";
-    c.append(h, who, text, meta);
+    const who = el("div", "meta");
+    who.append(el("span", null, `${LB.device(r.device_model)} · ${LB.os(r.os_version)}`),
+               el("span", null, `${str(r.app_version)} · חנות`));
+    const meta = el("div", "meta");
+    if (r.match_id) meta.append(matchLink(r.match_id, "למשחק"));
+    if (r.issue_id) { const s = el("span", null, "תקלה "); s.append(issueLink(r.issue_id)); meta.append(s); }
+    meta.append(el("span", null, r.has_trace ? `צורף יומן מצב (${kb(+r.trace_bytes || 0)}${r.trace_dropped ? ", חלקי" : ""})` : "בלי יומן מצב"));
+    const ref = el("span", "ref"); ref.append(document.createTextNode("מס׳ דיווח "), ltr(str(r.ref))); meta.append(ref);
+    c.append(h, text, who, meta);
     grid.append(c);
   }
   $("reports").replaceChildren(st.rows.length ? grid : el("p", "empty", "אין דיווחים."), moreButton(st, loadReports, "דיווחים"));
@@ -777,9 +982,9 @@ $("f-reports").addEventListener("submit", (e) => { e.preventDefault(); loadRepor
 // An alert's link_path is the server's ("/admin/multiplayer#issue=12"); only that shape becomes a link here.
 function alertLink(p) {
   const m = /^\/admin\/multiplayer#(match|issue)=([A-Za-z0-9_.:%-]{1,120})$/.exec(String(p ?? ""));
-  if (!m) return p ? ltr(String(p)) : el("span", null, "–");
+  if (!m) return el("span", null, "–");
   const id = safeDecode(m[2]);
-  return m[1] === "match" ? matchLink(id) : issueLink(id);
+  return m[1] === "match" ? matchLink(id, "למשחק") : issueLink(id, "לתקלה");
 }
 
 async function loadAlerts(more) {
@@ -792,46 +997,61 @@ async function loadAlerts(more) {
     if (cfg) {
       const on = obj(obj(obj(cfg).value).alerts).email_enabled === true;
       $("alerts-note").textContent = on
-        ? `שליחת מיילים מופעלת בהגדרות. מייל יוצא רק אם ${L("admin-mail")} פרוס ומוגדר בשרת; סטטוס כל שליחה בעמודה "מייל".`
-        : `שליחת מיילים כבויה בהגדרות (${L("alerts.email_enabled")}). ההתראות נרשמות תמיד, עם ${L("email_status = disabled")}.`;
+        ? "שליחת מיילים מופעלת: התראות קריטיות וסיכום יומי נשלחים לנמענים בלשונית \"הגדרות\". בטור \"מייל\" רואים איך הלכה כל שליחה."
+        : "שליחת מיילים כבויה (אפשר להדליק בלשונית \"הגדרות\"). ההתראות נרשמות כאן בכל מקרה.";
     }
     if (d.ok === false) { $("alerts").replaceChildren(el("p", "notice notice--err", `שגיאה: ${str(d.error)}`)); return; }
     st.rows = st.rows.concat(arr(d.alerts).filter(fromStoreEnv)); st.next = d.next_before || null;
     loaded.alerts = true;
-    const h = el("div", "card__head"); h.append(el("h2", null, "התראות"), src("server"));
-    $("alerts").replaceChildren(h, el("p", "sub", "מה שסריקת השרת (כל 5 דקות) רשמה, ואיך הלך המייל של כל אחת."),
+    const h = el("div", "card__head"); h.append(el("h2", null, "התראות"));
+    $("alerts").replaceChildren(h, el("p", "sub", "השרת בודק כל 5 דקות אם משהו חריג (יותר ניתוקים מהרגיל, תקלה קריטית חדשה...) ורושם כאן התראה. פעם ביום נרשם גם סיכום."),
       table([
-        { label: "מתי", get: (r) => r.created_at, fmt: when }, { label: "חומרה", get: (r) => sev(r.severity) },
-        { label: "מייל", get: (r) => emailBadge(r.email_status) },
-        { label: "rule", get: (r) => ltr(str(r.rule)) }, { label: "סביבה", get: (r) => envName(r.env) },
-        { label: "כותרת", get: (r) => r.title, clip: true },
-        { label: "קישור", get: (r) => alertLink(r.link_path) },
-        { label: "שגיאת מייל", get: (r) => r.email_error, clip: true },
-        { label: "ניסיונות", get: (r) => r.email_attempts, num: true },
-        { label: "נשלח", get: (r) => r.emailed_at, fmt: when },
-        { label: "פרטים", get: (r) => propsLine(r.detail), clip: true },
+        { label: "מה קרה", get: (r) => RULES[r.rule] || str(r.rule), raw: (r) => cleanTitle(r.title) },
+        { label: "מתי", get: (r) => r.created_at, fmt: when },
+        { label: "חומרה", get: (r) => sev(r.severity) },
+        { label: "מייל", get: (r) => emailBadge(r.email_status), raw: (r) => r.email_error ? String(r.email_error).slice(0, 80) : null,
+          title: (r) => [r.emailed_at && `נשלח ${when(r.emailed_at)}`, +r.email_attempts > 0 && `${num(r.email_attempts)} ניסיונות`].filter(Boolean).join(" · ") },
+        { label: "פרטים", get: (r) => alertLink(r.link_path) },
       ], st.rows, { empty: "אין התראות.", tall: true }),
       moreButton(st, loadAlerts, "התראות"));
   } catch (e) { failed(e, "את ההתראות"); }
 }
 
-// ---- Build comparison -------------------------------------------------------------------------------------------
+// ---- By version: the store's versions side by side ---------------------------------------------------------------
 
-const PER = [["failures", "כישלונות"], ["disconnects", "ניתוקים"], ["anomalies", "חריגות"], ["crashes", "קריסות"]];
+// admin_mp_builds answers per build; the page shows versions. A build belongs to the newest store version that lists it
+// (admin-labels.js L.store: "1.0.3": ["31", ""] - "" is Android's, which sends no build). Builds of no store version
+// (TestFlight, the team's) are left out; versions with no build list (1.0.1, 1.0.2) had no online.
+function versionOfBuild(b) {
+  const map = LB.store.map;
+  for (const v of [...LB.store.versions].reverse()) if (Array.isArray(map[v]) && map[v].includes(b ?? "")) return v;
+  return null;
+}
+const PER = [["failures", "כישלונות"], ["disconnects", "ניתוקים"], ["anomalies", "תקלות"], ["crashes", "קריסות"]];
 
 async function loadBuilds() {
-  const f = storeForm("f-builds");
+  const f = form("f-builds");
   try {
-    const d = await rpc("admin_mp_builds", { p_env: f.env || null, p_days: +(f.days || 30) });
+    const d = await rpc("admin_mp_builds", { p_env: STORE_ENV, p_days: +(f.days || 30) });
     if (!signedIn) return;
     loaded.builds = true;
-    const rows = arr(d.builds);
-    $("builds-meta").textContent = `${d.env ? envName(d.env) : "כל הסביבות"} · ${num(d.days)} ימים + היום · עודכן ${clock(d.updated_at)}`;
-    const max = Object.fromEntries(PER.map(([k]) => [k, Math.max(0.0001, ...rows.map((r) => +obj(r.per_100)[k] || 0))]));
+    const by = new Map();
+    for (const r of arr(d.builds)) {
+      const v = versionOfBuild(r.build_number); if (!v) continue;
+      const o = by.get(v) || { version: v, matches: 0, completed: 0, players: 0, failures: 0, disconnects: 0, anomalies: 0, crashes: 0, rttSum: 0, rttN: 0, first_day: null };
+      for (const k of ["matches", "completed", "players", "failures", "disconnects", "anomalies", "crashes"]) o[k] += +r[k] || 0;
+      if (isNum(r.rtt_avg_ms) && +r.matches > 0) { o.rttSum += +r.rtt_avg_ms * +r.matches; o.rttN += +r.matches; }
+      if (r.first_day && (!o.first_day || r.first_day < o.first_day)) o.first_day = r.first_day;
+      by.set(v, o);
+    }
+    const rows = [...by.values()].map((o) => ({ ...o, rtt_avg_ms: o.rttN ? o.rttSum / o.rttN : null,
+      per_100: Object.fromEntries(PER.map(([k]) => [k, o.matches ? Math.round(1000 * o[k] / o.matches) / 10 : null])) }));
+    $("builds-meta").textContent = `${num(d.days)} הימים האחרונים והיום · רק גרסאות החנות שיש בהן אונליין · כשתצא גרסה חדשה היא תופיע כאן לצד הקודמת, כדי לראות אם השתפרה`;
+    const max = Object.fromEntries(PER.map(([k]) => [k, Math.max(0.0001, ...rows.map((r) => +r.per_100[k] || 0))]));
     const bars = (r) => {
       const b = el("div", "bars");
       for (const [k, label] of PER) {
-        const v = obj(r.per_100)[k];
+        const v = r.per_100[k];
         const row = el("div", "bars__row");
         const track = el("div", "bars__track"), fill = el("div", `bars__fill bars__fill--${k}`);
         fill.style.setProperty("--w", `${Math.round(100 * (+v || 0) / max[k])}%`);
@@ -841,19 +1061,16 @@ async function loadBuilds() {
       }
       return b;
     };
-    const h = el("div", "card__head"); h.append(src("client"));
-    $("builds").replaceChildren(h, table([
-      { label: "build", get: (r) => ltr(str(r.build_number)) },
-      { label: "לכל 100 משחקים", get: (r) => bars(r) },
-      { label: "משחקים", get: (r) => r.matches, num: true }, { label: "הושלמו", get: (r) => r.completed, num: true },
+    $("builds").replaceChildren(table([
+      { label: "גרסה", get: (r) => r.version, raw: () => "חנות" },
+      { label: "משחקים", get: (r) => r.matches, num: true },
+      { label: "הסתיימו כרגיל", short: "כרגיל", get: (r) => r.completed, num: true, raw: (r) => pct(r.completed, r.matches) },
       { label: "שחקנים", get: (r) => r.players, num: true },
-      { label: "כישלונות", get: (r) => r.failures, num: true }, { label: "ניתוקים", get: (r) => r.disconnects, num: true },
-      { label: "חריגות", get: (r) => r.anomalies, num: true }, { label: "סנכרון", get: (r) => r.sync_anomalies, num: true },
-      { label: "קריסות", get: (r) => r.crashes, num: true }, { label: "קריטי", get: (r) => r.criticals, num: true },
-      { label: "RTT", get: (r) => r.rtt_avg_ms, fmt: ms, num: true },
-      { label: "ימים", get: (r) => ltr(`${str(r.first_day)} – ${str(r.last_day)}`) },
-    ], rows, { empty: "אין נתונים לתקופה.", tall: true }));
-  } catch (e) { failed(e, "את הבילדים"); }
+      { label: "כמה פעמים בכל 100 משחקים", short: "לכל 100 משחקים", get: (r) => bars(r) },
+      { label: "חיבור ממוצע", short: "חיבור", get: (r) => r.rtt_avg_ms, fmt: ms, num: true, cls: (r) => (rttQ(r.rtt_avg_ms) || [])[1] },
+      { label: "מאז", get: (r) => r.first_day, fmt: (v) => v ? L(new Date(v + "T12:00:00").toLocaleDateString("he-IL", { day: "numeric", month: "numeric" })) : "–" },
+    ], rows, { empty: "אין משחקים מגרסאות החנות בתקופה.", tall: true }));
+  } catch (e) { failed(e, "את הגרסאות"); }
 }
 
 $("f-builds").addEventListener("submit", (e) => { e.preventDefault(); loadBuilds(); });
@@ -862,16 +1079,16 @@ $("f-builds").addEventListener("change", () => loadBuilds());
 // ---- Settings ---------------------------------------------------------------------------------------------------
 
 const CFG_LABELS = {
-  profiles: "פרופילי דגימה (מה המשחק שולח)", dev: "פיתוח", testflight: "בדיקה (TestFlight)", production: "חנות",
-  detail_sample: "דגימת פירוט (0–1)", net_sample: "דגימת רשת (0–1)", net_interval_s: "מרווח רשת, שנ׳ (10–600)",
-  perf_interval_s: "מרווח ביצועים, שנ׳ (0–600)", trace_on_critical: "trace בחריגה קריטית", max_traces_per_session: "traces לסשן (0–20)",
-  thresholds: "ספים (מתי זו חריגה)", ball_snap_cm: "קפיצת כדור, ס״מ", body_snap_cm: "קפיצת גוף, ס״מ", ball_pause_ms: "עצירת כדור, ms (10–10000)",
-  rtt_p95_ms: "RTT p95, ms (10–5000)", fps_low: "FPS נמוך (5–120)", fps_low_s: "FPS נמוך לאורך, שנ׳ (1–120)",
-  alerts: "התראות", email_enabled: "שליחת מיילים", mail: "מייל", daily_cap: "מקס׳ מיילים ביום (0–300)",
-  cooldown_min: "הפסקה בין התראות זהות, דק׳ (5–1440)", window_min: "חלון בדיקה, דק׳ (5–120)", baseline_days: "ימי בסיס (1–30)",
-  daily_summary_hour_local: "שעת הסיכום היומי, ישראל (0–23)", envs: "סביבות שמתריעות", rules: "כללים",
+  profiles: "כמה המשחק מדווח, לפי סוג הגרסה", dev: "גרסת פיתוח (הצוות)", testflight: "גרסת בדיקה (TestFlight)", production: "גרסת החנות",
+  detail_sample: "חלק מהמשחקים שמדווחים בפירוט (0–1)", net_sample: "חלק מהמשחקים שמדווחים על החיבור (0–1)", net_interval_s: "כל כמה שניות דיווח חיבור (10–600)",
+  perf_interval_s: "כל כמה שניות דיווח ביצועים (0–600)", trace_on_critical: "לשמור יומן מצב בבעיה קריטית", max_traces_per_session: "יומני מצב לכל פתיחת משחק (0–20)",
+  thresholds: "מתי זו בעיה", ball_snap_cm: "קפיצת כדור מ-, ס״מ", body_snap_cm: "קפיצת שחקן מ-, ס״מ", ball_pause_ms: "עצירת כדור מ-, ms (10–10000)",
+  rtt_p95_ms: "חיבור איטי מ-, ms (10–5000)", fps_low: "FPS נמוך מתחת ל- (5–120)", fps_low_s: "FPS נמוך לפחות, שנ׳ (1–120)",
+  alerts: "התראות", email_enabled: "שליחת מיילים", mail: "מייל", daily_cap: "הכי הרבה מיילים ביום (0–300)",
+  cooldown_min: "הפסקה בין התראות זהות, דק׳ (5–1440)", window_min: "בודקים את הדקות האחרונות (5–120)", baseline_days: "\"הרגיל\" = ממוצע של כמה ימים (1–30)",
+  daily_summary_hour_local: "שעת הסיכום היומי, ישראל (0–23)", envs: "להתריע על הגרסאות", rules: "מתי להתריע",
   mm_join_fail: "שידוך/הצטרפות נכשלו", disconnect: "ניתוקים", unclean_exit: "יציאות לא נקיות (קריסות)", new_critical: "תקלה קריטית חדשה",
-  min_count: "מינ׳ אירועים", min_rate: "שיעור מינ׳ (0–1)", ratio: "פי כמה מהבסיס (1–100)", enabled: "פעיל",
+  min_count: "לפחות כמה פעמים", min_rate: "לפחות איזה חלק (0–1)", ratio: "פי כמה מהרגיל (1–100)", enabled: "פעיל",
 };
 const ENVS = ["dev", "testflight", "production"];
 
@@ -896,26 +1113,26 @@ function drawConfig(value, msg) {
     ? `מיילים פעילים: התראות קריטיות וסיכום יומי ב-${str(obj(obj(value).alerts).daily_summary_hour_local ?? 8)}:00 נשלחים לנמענים הפעילים. כל התראה מופיעה גם בלשונית "התראות", עם סטטוס המייל שלה.`
     : `מיילים כבויים. ההתראות נרשמות ומופיעות בלשונית "התראות", אבל שום מייל לא נשלח עד שמדליקים את "שליחת מיילים" כאן.`;
   $("cfg-meta").textContent = state.cfg?.stored_valid === false
-    ? "הערך השמור חסר או לא תקין, לכן השרת משתמש עכשיו בברירות המחדל (מוצגות כאן). שמירה תקבע אותן."
-    : "הערך בתוקף בשרת. המשחק קורא רק את הפרופיל של הסביבה שלו.";
+    ? "ההגדרות השמורות חסרות או לא תקינות, לכן השרת משתמש עכשיו בברירות המחדל (מוצגות כאן). שמירה תקבע אותן."
+    : "אלה ההגדרות שבתוקף בשרת. כל טלפון קורא רק את החלק של סוג הגרסה שלו. מעבר עכבר על שדה מראה את השם הטכני שלו.";
   const parts = [];
   const leaf = (path, key, v) => {
     if (typeof v === "boolean") {
       const lab = el("label", "check"); lab.dataset.path = path;
       const cb = el("input"); cb.type = "checkbox"; cb.checked = v; cb.dataset.path = path; cb.dataset.type = "bool";
-      lab.append(cb, document.createTextNode(CFG_LABELS[key] || key), el("span", "key", key));
+      lab.append(cb, document.createTextNode(CFG_LABELS[key] || key)); lab.title = path;
       return lab;
     }
     if (Array.isArray(v) && key === "envs") {
       const lab = el("div", "check"); lab.dataset.path = path;
-      const t = el("label", null, CFG_LABELS[key]); t.append(el("span", "key", key)); lab.append(t);
+      const t = el("label", null, CFG_LABELS[key]); t.title = path; lab.append(t);
       const row = el("div", "devpick");
       for (const e of ENVS) { const l = el("label", "check"); const cb = el("input"); cb.type = "checkbox"; cb.checked = v.includes(e); cb.dataset.env = e; cb.dataset.path = path; cb.dataset.type = "envs"; l.append(cb, document.createTextNode(envName(e))); row.append(l); }
       lab.append(row);
       return lab;
     }
     const lab = el("label"); lab.dataset.path = path;
-    lab.append(document.createTextNode(CFG_LABELS[key] || key), el("span", "key", key));
+    lab.append(document.createTextNode(CFG_LABELS[key] || key)); lab.title = path;
     const i = el("input"); i.type = "number"; i.step = "any"; i.inputMode = "decimal"; i.value = isNum(v) ? String(v) : ""; i.dataset.path = path; i.dataset.type = "num";
     lab.append(i);
     return lab;
@@ -1182,46 +1399,68 @@ function makeDemo() {
   const uuid = () => `${hex(8)}-${hex(4)}-4${hex(3)}-a${hex(3)}-${hex(12)}`;
   const iso = (t) => new Date(t).toISOString();
   const NOW = Date.now();
-  const MODELS = [["iPhone16,2", "iOS 18.1"], ["iPhone15,3", "iOS 18.0"], ["iPhone14,5", "iOS 17.6"], ["iPhone13,2", "iOS 17.5"], ["iPhone12,1", "iOS 17.6"], ["SM-A055F", "Android 14"]];
-  const ENV_BUILD = [["production", "10"], ["production", "9"], ["testflight", "11"], ["testflight", "10"], ["dev", "11"]];
+  const MODELS = [["iPhone17,2", "iOS 26.0.1"], ["iPhone16,2", "iOS 18.1"], ["iPhone15,3", "iOS 18.0"], ["iPhone14,5", "iOS 17.6"], ["iPhone13,2", "iOS 17.5"],
+                  ["iPhone12,1", "iOS 17.6"], ["SM-A055F", "Android OS 14 / API-34"], ["SM-S921B", "Android OS 15 / API-35"]];
+  // As the game sends them (OnlineMatchQuality.Mp): mode footvolley | circles, role host | joiner, the store's 1.0.3 = build
+  // 31 on an iPhone and no build on Android. Some rows from a TestFlight build (30) that calls itself production, and
+  // TestFlight / dev rows: the page must leave them out.
+  const ENV_BUILD = [["production", "31"], ["production", "31"], ["production", "31"], ["production", "30"], ["testflight", "32"], ["dev", "33"]];
   const devicesFor = (n, env, build) => {
     const out = {}; const ids = [];
     for (let s = 0; s < n; s++) {
       const [model, os] = pick(MODELS); const id = uuid(); ids.push(id);
-      out[id] = { model, os, platform: model.startsWith("SM-") ? "Android" : "iOS", slot: s, role: s === 0 ? "host" : "client",
-                  app_version: "1.0.3", build_number: build, build: `1.0.3 (${build})`, commit: hex(8) };
+      const android = model.startsWith("SM-");
+      out[id] = { model, os, platform: android ? "Android" : "iOS", slot: s, role: s === 0 ? "host" : "joiner", app_version: "1.0.3",
+                  ...(android ? {} : { build_number: build }), build: hex(8), commit: hex(8) };
     }
     return { out, ids };
   };
+  const VENUES_FOR = { footvolley: ["stadium", "favela", "maincourt"], circles: ["mirante", "railay", "trumpeldor"] };
 
-  // The star of the demo: four devices, a ball snap on S2 (an old iPhone 11 running hot) in the second rally.
+  // The star of the demo: four phones, a ball snap on an old iPhone 11 running hot in the second rally.
   const SNAP = "fv2-7c41d0e9a2b3", SNAP_MM = "mm-2b9e7741f0aa";
   const snapStart = NOW - 47 * 60e3;
   const snapDev = {
-    "0c1f6a2e-4b7d-4e21-9d3a-11aa22bb33cc": { model: "iPhone16,2", os: "iOS 18.1", platform: "iOS", slot: 0, role: "host", app_version: "1.0.3", build_number: "10", build: "1.0.3 (10)", commit: "dd3bf2ae" },
-    "5e8d2c91-7a3f-4b10-8c6e-44dd55ee66ff": { model: "iPhone14,5", os: "iOS 17.6", platform: "iOS", slot: 1, role: "client", app_version: "1.0.3", build_number: "10", build: "1.0.3 (10)", commit: "dd3bf2ae" },
-    "9a7b3c2d-1e0f-4a5b-9c8d-77aa88bb99cc": { model: "iPhone12,1", os: "iOS 17.6", platform: "iOS", slot: 2, role: "client", app_version: "1.0.3", build_number: "10", build: "1.0.3 (10)", commit: "dd3bf2ae" },
-    "e4f5a6b7-c8d9-4e0f-a1b2-c3d4e5f6a7b8": { model: "SM-A055F", os: "Android 14", platform: "Android", slot: 3, role: "client", app_version: "1.0.3", build_number: "10", build: "1.0.3 (10)", commit: "dd3bf2ae" },
+    "0c1f6a2e-4b7d-4e21-9d3a-11aa22bb33cc": { model: "iPhone16,2", os: "iOS 18.1", platform: "iOS", slot: 0, role: "host", app_version: "1.0.3", build_number: "31", build: "a1c94e07", commit: "dd3bf2ae" },
+    "5e8d2c91-7a3f-4b10-8c6e-44dd55ee66ff": { model: "iPhone14,5", os: "iOS 17.6", platform: "iOS", slot: 1, role: "joiner", app_version: "1.0.3", build_number: "31", build: "a1c94e07", commit: "dd3bf2ae" },
+    "9a7b3c2d-1e0f-4a5b-9c8d-77aa88bb99cc": { model: "iPhone12,1", os: "iOS 17.6", platform: "iOS", slot: 2, role: "joiner", app_version: "1.0.3", build_number: "31", build: "a1c94e07", commit: "dd3bf2ae" },
+    "e4f5a6b7-c8d9-4e0f-a1b2-c3d4e5f6a7b8": { model: "SM-A055F", os: "Android OS 14 / API-34", platform: "Android", slot: 3, role: "joiner", app_version: "1.0.3", build: "5b2e90c1", commit: "dd3bf2ae" },
   };
   const snapIds = Object.keys(snapDev);
   const matches = [];
-  matches.push({ match_id: SNAP, mm_id: SNAP_MM, env: "production", build_number: "10", mode: "footvolley_2v2", venue: "stadium",
+  matches.push({ match_id: SNAP, mm_id: SNAP_MM, env: "production", build_number: "31", mode: "footvolley", venue: "stadium",
     first_at: iso(snapStart), last_at: iso(snapStart + 412e3), duration_s: 412, players: 4, devices: snapDev, host_install: snapIds[0],
     events: 0, warnings: 3, criticals: 2, fails: 0, anomalies: 4, sync_anomalies: 3, disconnects: 1, reconnects: 1, score: { a: 18, b: 21 },
-    outcome: "completed", rtt_ms: 96, kinds: ["ball_snap", "body_snap", "fps_low", "thermal"], source: "client" });
-  for (let i = 0; i < 128; i++) {
-    const [env, build] = pick(ENV_BUILD); const n = rnd() < 0.55 ? 2 : 4;
+    outcome: "completed", rtt_ms: 96, kinds: ["mp_anomaly", "mp_join", "mp_leave", "mp_net", "mp_perf", "mp_point", "mp_summary", "mp_trace"], source: "client" });
+  const oneMatch = (last, dur, env, build, opts = {}) => {
+    const mode = opts.mode || (rnd() < 0.62 ? "footvolley" : "circles");
+    const n = opts.n || (mode === "circles" ? 2 + Math.floor(rnd() * 3) : rnd() < 0.7 ? 2 : 4);
     const { out, ids } = devicesFor(n, env, build);
-    const last = NOW - Math.floor(rnd() * 6 * 864e5) - 3 * 60e3; const dur = 120 + Math.floor(rnd() * 420);
-    const bad = rnd() < 0.18, crit = bad && rnd() < 0.4;
-    const kinds = bad ? [pick(["ball_snap", "body_snap", "ball_pause", "score_mismatch", "stuck_player"])] : (rnd() < 0.1 ? ["fps_low"] : []);
-    const outcome = pick(["completed", "completed", "completed", "completed", "forfeit", "abandoned"]);
-    matches.push({ match_id: `fv2-${hex(12)}`, mm_id: `mm-${hex(12)}`, env, build_number: build, mode: n === 4 ? "footvolley_2v2" : "footvolley",
-      venue: pick(["stadium", "favela", "trumpeldor", "beach"]), first_at: iso(last - dur * 1000), last_at: iso(last), duration_s: dur, players: n,
-      devices: out, host_install: ids[0], events: 40 + Math.floor(rnd() * 200), warnings: bad ? 1 + Math.floor(rnd() * 3) : 0, criticals: crit ? 1 : 0,
-      fails: rnd() < 0.05 ? 1 : 0, anomalies: kinds.length, sync_anomalies: bad ? 1 : 0, disconnects: rnd() < 0.08 ? 1 : 0, reconnects: rnd() < 0.05 ? 1 : 0,
-      score: outcome === "abandoned" ? null : { a: 10 + Math.floor(rnd() * 12), b: 21 }, outcome, rtt_ms: 40 + Math.floor(rnd() * 120), kinds, source: "client" });
+    const outcome = opts.outcome !== undefined ? opts.outcome : pick(["completed", "completed", "completed", "completed", "completed", "completed", "abandoned", "quit", "error"]);
+    const spikes = rnd() < 0.3 ? 1 + Math.floor(rnd() * 3) : 0;
+    const disc = opts.disconnects ?? (rnd() < 0.07 ? 1 : 0);
+    return { match_id: `fv2-${hex(12)}`, mm_id: `mm-${hex(12)}`, env, build_number: build, mode, venue: pick(VENUES_FOR[mode]),
+      first_at: iso(last - dur * 1000), last_at: iso(last), duration_s: dur, players: n, devices: out, host_install: ids[0],
+      events: 40 + Math.floor(rnd() * 200), warnings: spikes + (outcome && outcome !== "completed" ? 1 : 0), criticals: outcome === "error" ? 1 : 0,
+      fails: 0, anomalies: spikes + Math.floor(rnd() * 4), sync_anomalies: 0, disconnects: disc, reconnects: disc && rnd() < 0.6 ? 1 : 0,
+      score: mode === "circles" || !outcome ? (outcome ? null : { a: 3, b: 5 }) : { a: 10 + Math.floor(rnd() * 11), b: 21 }, outcome,
+      rtt_ms: opts.rtt ?? 45 + Math.floor(rnd() * 140), kinds: ["mp_join", "mp_summary", ...(spikes ? ["mp_anomaly"] : [])], source: "client" };
+  };
+  for (let i = 0; i < 128; i++) {
+    const [env, build] = pick(ENV_BUILD);
+    matches.push(oneMatch(NOW - 864e5 * (1 + rnd() * 6), 120 + Math.floor(rnd() * 360), env, build));
   }
+  // Today (since midnight, Israel): a few an hour, one being played now, one with a lost connection.
+  const mid = israelMidnight().getTime();
+  const span = Math.max(30 * 60e3, NOW - mid - 4 * 60e3);
+  for (let i = 0; i < 11; i++) {
+    const [env, build] = i < 9 ? ["production", "31"] : pick(ENV_BUILD.slice(3));
+    const dur = 150 + Math.floor(rnd() * 300);
+    const last = Math.max(mid + dur * 1000 + 60e3, mid + span * (i + 1) / 12);
+    matches.push(oneMatch(Math.min(last, NOW - 4 * 60e3), dur, env, build, i === 4 ? { outcome: "abandoned", disconnects: 1, mode: "footvolley" } : {}));
+  }
+  matches.push(oneMatch(NOW - 20e3, 190, "production", "31", { outcome: null, mode: "circles", n: 3, rtt: 74 }));
+  matches.push(oneMatch(NOW - 35e3, 95, "production", "31", { outcome: null, mode: "footvolley", n: 2, rtt: 138 }));
   matches.sort((a, b) => Date.parse(b.last_at) - Date.parse(a.last_at) || (a.match_id < b.match_id ? 1 : -1));
 
   // The snap match's timeline: corrected clock (at_ms), Fusion ticks at 60 Hz from the start of play.
@@ -1334,8 +1573,8 @@ function makeDemo() {
   alerts.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
 
   const builds = [];
-  for (const [env, list] of [["production", [["10", 412, 6, 3.4, 2.1, 0.7], ["9", 1290, 19, 2.8, 4.3, 1.2], ["8", 640, 30, 4.1, 3.9, 1.9]]],
-                             ["testflight", [["11", 88, 2, 2.2, 1.1, 0], ["10", 140, 8, 3.6, 2.9, 0.7]]], ["dev", [["11", 36, 1, 5.5, 8.3, 2.7]]]]) {
+  for (const [env, list] of [["production", [["31", 212, 9, 3.4, 2.1, 0.7], [null, 64, 1, 4.1, 2.6, 1.1], ["30", 140, 14, 2.8, 4.3, 1.2]]],
+                             ["testflight", [["32", 38, 2, 2.2, 1.1, 0]]], ["dev", [["33", 16, 1, 5.5, 8.3, 2.7]]]]) {
     for (const [b, mt, days, fail100, anom100, crash100] of list) {
       const per = { failures: fail100, disconnects: +(fail100 * 0.8).toFixed(1), anomalies: anom100, crashes: crash100 };
       builds.push({ env, build_number: b, first_day: iso(NOW - days * 864e5).slice(0, 10), last_day: iso(NOW).slice(0, 10), matches: mt,
@@ -1352,8 +1591,8 @@ function makeDemo() {
       kind: "mp_join", severity: "info", match_id: m.match_id, mm_id: m.mm_id, props: { attempt: 1 } }));
     for (let p = 1; p <= 8; p++) ids.forEach((d, i) => tl.push({ id: id++, at_ms: t0 + p * 30000 + i * 30, received_at: iso(t0 + p * 30000 + 2000), tick: p * 1800 + i,
       mono_ms: p * 30000, install_id: d, slot: i, role: m.devices[d].role, kind: "mp_point", severity: "info", match_id: m.match_id, mm_id: m.mm_id, props: { rally: p, score_a: p, score_b: p - 1 } }));
-    for (const k of m.kinds) tl.push({ id: id++, at_ms: t0 + 95000, received_at: iso(t0 + 97000), tick: 5300, mono_ms: 95000, install_id: ids.at(-1), slot: ids.length - 1, role: "client",
-      kind: "mp_anomaly", severity: m.criticals ? "critical" : "warning", match_id: m.match_id, mm_id: m.mm_id, props: { kind: k, distance_cm: 70, threshold: 50 } });
+    for (let k = 0; k < m.warnings; k++) tl.push({ id: id++, at_ms: t0 + 95000 + k * 20000, received_at: iso(t0 + 97000 + k * 20000), tick: 5300 + k * 1200, mono_ms: 95000, install_id: ids.at(-1),
+      slot: ids.length - 1, role: "joiner", kind: "mp_anomaly", severity: "warning", match_id: m.match_id, mm_id: m.mm_id, props: { kind: "rtt_spike", rtt_ms: 1240, duration_ms: 1800, what: "InPlay" } });
     return tl.sort((a, b) => a.tick - b.tick || a.at_ms - b.at_ms);
   }
   function devicesFromTimeline(m, tl) {
@@ -1377,8 +1616,8 @@ function makeDemo() {
   const db = {
     matches, issues, reports, alerts, builds, cfg: demoDefaults(), rcp: [{ email: "owner@example.com", active: true, added_at: iso(NOW - 3 * 864e5) }],
     live() {
-      return matches.slice(0, 3).map((m, i) => ({ ...m, last_at: iso(Date.now() - (10 + i * 20) * 1000), outcome: null, score: { a: 5 + i, b: 7 },
-        duration_s: 95 + i * 60, host: m.devices[m.host_install], server: { status: "pending", created_at: iso(Date.now() - (100 + i * 60) * 1000) } }));
+      return matches.filter((m) => m.outcome === null).map((m, i) => ({ ...m, last_at: iso(Date.now() - (10 + i * 20) * 1000),
+        duration_s: m.duration_s + i * 15, host: m.devices[m.host_install], server: { status: "pending", created_at: m.first_at } }));
     },
     matchData(id) {
       const m = matches.find((x) => x.match_id === id || x.mm_id === id);
