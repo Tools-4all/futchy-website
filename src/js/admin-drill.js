@@ -48,7 +48,8 @@ function clock(sec) {
 }
 // A number with its sign, kept left-to-right inside Hebrew text ("+13.3%").
 const signed = (v) => `\u2066${v >= 0 ? "+" : "−"}${pct(Math.abs(v))}\u2069`;
-const version = (v, b) => `${!v || v === "?" ? "לא ידוע" : v}${b ? ` · בילד ${b}` : ""}`;
+// A version as Chen reads it: "1.0.3" - never its build (Chen 2026-12-04); the build stays in the store filter (L.store).
+const version = (v) => !v || v === "?" ? "לא ידוע" : v;
 const countryName = (c) => `${L.flag(c)} ${L.country(c)}`.trim();
 
 // ---- sign-in, loading ---------------------------------------------------------------------------------------------
@@ -109,6 +110,11 @@ async function demo(fn, args) {
   const get = async (name) => (await fetch(`/__mock/${name}.json`)).json();
   if (fn === "admin_installs") return get(`admin_installs_${args.p_days >= 90 ? 90 : 30}`);
   if (fn === "admin_live_now") return { ...(await get("admin_live_now")), generated_at: new Date().toISOString() };
+  if (fn === "admin_online_today") {   // no fixture (?demo=noonline) = the function not on the server yet: the line hides
+    const r = await fetch(`/__mock/${new URLSearchParams(location.search).get("demo") === "noonline" ? "none" : fn}.json`);
+    if (!r.ok) throw Object.assign(new Error("missing"), { missing: true });
+    return { ...(await r.json()), generated_at: new Date().toISOString() };
+  }
   if (!demoToday) demoToday = (await get("admin_played_day_0")).today;
   const want = args.p_day || demoToday;
   const back = Math.round((dayOf(demoToday) - dayOf(want)) / 864e5);
@@ -132,6 +138,13 @@ function tile(label, value, sub, opts = {}) {
   return t;
 }
 
+// A header cell: the label, or with c.short both forms - the short one shown at phone width instead (admin.css .th-short).
+function headCell(cls, c) {
+  const th = el("th", cls, c.short ? null : c.label);
+  if (c.short) { th.append(el("span", "th-long", c.label), el("span", "th-short", c.short)); th.title = c.label; }
+  return th;
+}
+
 // A table: columns {label, get, fmt, num, bar, raw}; opts {wide, empty, onRow, max (rows shown before "more")}.
 function table(title, sub, cols, rows, opts = {}) {
   const card = el("article", "card" + (opts.wide ? " wide" : ""));
@@ -141,7 +154,7 @@ function table(title, sub, cols, rows, opts = {}) {
   const t = el("table");
   const head = el("tr");
   const cls = (c) => [c.num ? "n" : "", c.wideOnly ? "ph-hide" : ""].filter(Boolean).join(" ") || null;
-  for (const c of cols) { const th = el("th", cls(c), c.label); if (c.short) th.dataset.short = c.short; head.append(th); }
+  for (const c of cols) head.append(headCell(cls(c), c));
   const thead = el("thead"); thead.append(head); t.append(thead);
   const body = el("tbody");
   const maxes = cols.map(c => c.bar ? Math.max(1, ...rows.map(r => +c.get(r) || 0)) : 0);
@@ -552,7 +565,7 @@ function peopleCard(d) {
     { label: "מה עושה עכשיו", short: "מה עושה", get: r => L.personActivity(r) },
     { label: "כמה זמן בפנים", short: "בפנים", get: r => r.session_seconds, fmt: duration, num: true,
       raw: r => r.session_known ? null : "לפחות" },
-    { label: "גרסה", get: r => version(r.app_version, r.build), raw: r => ENV_SHORT[r.env] || r.env }],
+    { label: "גרסה", get: r => version(r.app_version), raw: r => ENV_SHORT[r.env] || r.env }],
     people, { wide: true, empty: all.length ? "אין כרגע שחקנים בסוג הזה." : "אף אחד לא מחובר עכשיו." });
   const chips = el("div", "chips");
   for (const x of PEOPLE_FILTERS) {
@@ -563,8 +576,49 @@ function peopleCard(d) {
     chips.append(b);
   }
   card.querySelector(".sub").after(chips);
+  const today = el("p", "online-today"); today.id = "online-today";
+  chips.after(today);
+  fillOnlineToday(today);
   card.classList.add("people");
   return card;
+}
+
+// "אונליין היום: X משחקים · Y חיפשו" (Chen, 2026-12-04): the "אונליין" chip is almost always 0 - a few online matches a
+// day, 3-7 minutes each - so the card also says what today held. public.admin_online_today (tools/sql/, not applied yet):
+// since midnight Israel time, store copies only (the same L.store.server filter as admin_played_day). Until the function
+// is on the server - or on any failure - the line stays hidden and the page is unchanged. Asked at most once a minute.
+let onlineToday = null, onlineTodayAt = 0, onlineTodayOff = false;
+async function loadOnlineToday() {
+  if (onlineTodayOff || Date.now() - onlineTodayAt < 60e3) return;
+  onlineTodayAt = Date.now();
+  try {
+    const d = DEMO ? await demo("admin_online_today", {}) : await quietRpc("admin_online_today", { p_store: L.store.server });
+    onlineToday = d && Number.isFinite(+d.matches) && Number.isFinite(+d.searched) && d.matches !== null && d.searched !== null ? d : null;
+  } catch (e) {
+    onlineToday = null;
+    if (e.missing) onlineTodayOff = true;   // not on the server: no more asking until the page is opened again
+  }
+  const line = $("online-today");
+  if (line) fillOnlineToday(line);
+}
+function fillOnlineToday(line) {
+  const d = onlineToday;
+  line.hidden = !d;
+  if (!d) { line.replaceChildren(); return; }
+  const m = +d.matches, s = +d.searched;
+  line.replaceChildren("אונליין היום: ", el("b", null, num(m)), m === 1 ? " משחק · " : " משחקים · ", el("b", null, num(s)), s === 1 ? " חיפש" : " חיפשו");
+  line.title = "מחצות, שעון ישראל · רק עותקים מהחנות · משחקים = משחקי אונליין שהתחילו היום · חיפשו = טלפונים שחיפשו יריב היום";
+}
+// A call that never shows the sign-in gate or an error line (for an extra that may not exist on the server yet).
+async function quietRpc(fn, args) {
+  const t = await token();
+  if (!t) return null;
+  const r = await fetch(`${BACKEND}/rest/v1/rpc/${fn}`, {
+    method: "POST", headers: { apikey: ANON, Authorization: `Bearer ${t}`, "Content-Type": "application/json" },
+    body: JSON.stringify(args) });
+  if (r.status === 404) throw Object.assign(new Error("missing"), { missing: true });   // PostgREST: no such function
+  if (!r.ok) throw new Error(`שגיאה ${r.status}`);
+  return r.json();
 }
 
 let live = null;
@@ -645,6 +699,7 @@ function drawLive(raw) {
   const rawOf = (r) => r.raws.length === 1 ? r.raws[0].value : `${r.raws.length} גרסאות: ${r.raws.slice(0, 3).map(x => x.value).join(", ")}${r.raws.length > 3 ? "…" : ""}`;
   const known = d.session_lengths.filter(b => b.bucket !== "unknown" || b.players > 0);
   $("people").replaceChildren(peopleCard(d));
+  loadOnlineToday();
   $("tables").replaceChildren(
     table("מה עושים עכשיו", "לפי האירועים האחרונים של כל שחקן · משך = מתחילת הכניסה הנוכחית", [
       { label: "פעילות", get: r => L.activity(r.activity, r.detail), raw: r => r.detail || null },

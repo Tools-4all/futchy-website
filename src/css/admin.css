@@ -179,7 +179,6 @@ td.has-meter { position: relative; min-width: 96px; }
   border-radius: 4px; background: var(--aqua-soft); border-inline-start: 2px solid rgba(39, 217, 212, 0.65);
 }
 .meter__v { position: relative; }
-td:first-child { max-width: 360px; overflow-wrap: anywhere; }
 
 .status { text-align: center; color: var(--muted); margin-top: 22px; min-height: 1.5em; }
 
@@ -225,17 +224,23 @@ a.tile--link .tile__label { padding-inline-end: 78px; }
   .tile__go { top: 11px; inset-inline-end: 8px; font-size: 10px; padding: 1px 6px; }
   a.tile--link .tile__label { padding-inline-end: 54px; font-size: 12px; gap: 5px; white-space: nowrap; }
 }
-}
 
-/* ---- tables at phone width (375-430 px): names never wrap, the numbers get tighter and shorter headers ---- */
+/* ---- a table's name column (a mode, a country, a phone...) never breaks, at any width ----
+   Not only inside the phone block below: from 2026-11-30 to 12-04 a stray "}" before that block made the browser drop
+   all of it, and "פוצ׳יוולי" / "מעגלים" broke in two on Chen's iPhone (build.mjs now refuses unbalanced braces). Long
+   free text (error messages, .wraps) still wraps; a table wider than its card scrolls sideways inside it (.scroll). */
+td:first-child { white-space: nowrap; overflow-wrap: normal; }
+.wraps td:first-child { white-space: normal; overflow-wrap: anywhere; max-width: 360px; }
+td .raw { white-space: normal; }   /* the small raw id under a name may break; the name above it does not */
+/* a header's short form (th > .th-short, table() in admin.js / admin-drill.js): shown at phone width instead of the long */
+th .th-short { display: none; }
+
+/* ---- tables at phone width (375-430 px): the numbers get tighter and shorter headers ---- */
 @media (max-width: 560px) {
   table { font-size: 12.5px; }
   th { padding: 6px 4px; font-size: 11.5px; }
   td { padding: 7px 4px; }
-  td:first-child { white-space: nowrap; overflow-wrap: normal; max-width: none; }
-  .wraps td:first-child { white-space: normal; overflow-wrap: anywhere; }
   td.has-meter { min-width: 58px; }
-  td .raw { white-space: normal; }   /* the small raw id may break; the name above it does not */
-  th[data-short] { font-size: 0; }
-  th[data-short]::after { content: attr(data-short); font-size: 11.5px; }
+  th .th-long { display: none; }
+  th .th-short { display: inline; }
 }

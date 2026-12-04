@@ -80,6 +80,20 @@ const PAGES = [
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 const hash = (buf) => createHash("sha1").update(buf).digest("hex").slice(0, 8);
 
+// A stylesheet with a stray "}" or a missing one builds and loads without a word, but the browser silently drops the
+// rule after it - a stray "}" after a @media block once dropped the whole phone-table block of admin.css (2026-11-30
+// to 12-04). The build stops instead. Comments and strings are skipped.
+function checkBraces(file, css) {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""');
+  let depth = 0, line = 1;
+  for (const ch of text) {
+    if (ch === "\n") line++;
+    else if (ch === "{") depth++;
+    else if (ch === "}" && --depth < 0) throw new Error(`${file}: a "}" with no "{" before it (line ${line}) - the browser would drop the rule after it`);
+  }
+  if (depth !== 0) throw new Error(`${file}: ${depth} "{" never closed`);
+}
+
 export function build() {
   const cfg = JSON.parse(readFileSync(join(root, "site.config.json"), "utf8"));
   const manifest = JSON.parse(readFileSync(join(src, "img/manifest.json"), "utf8"));
@@ -104,6 +118,7 @@ export function build() {
                                   ["adminLabelsJs", "js/admin-labels.js", "js"],
                                   ["drillCss", "css/admin-drill.css", "css"], ["drillJs", "js/admin-drill.js", "js"]]) {
     const buf = readFileSync(join(src, from));
+    if (ext === "css") checkBraces(from, buf.toString("utf8"));
     const name = `assets/${from.split("/")[1].split(".")[0]}.${hash(buf)}.${ext}`;
     writeFileSync(join(dist, name), buf);
     assets[key] = "/" + name;
