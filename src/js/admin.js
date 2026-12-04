@@ -210,7 +210,11 @@ function table(title, sub, cols, rows, empty = "אין עדיין נתונים."
   if (!rows?.length) { card.append(el("p", "empty", empty)); return card; }
   const t = el("table");
   const head = el("tr");
-  for (const c of cols) { const th = el("th", c.num ? "n" : null, c.label); if (c.short) th.dataset.short = c.short; head.append(th); }
+  for (const c of cols) {   // with c.short both forms: the short one at phone width instead (admin.css .th-short)
+    const th = el("th", c.num ? "n" : null, c.short ? null : c.label);
+    if (c.short) { th.append(el("span", "th-long", c.label), el("span", "th-short", c.short)); th.title = c.label; }
+    head.append(th);
+  }
   const thead = el("thead"); thead.append(head); t.append(thead);
   const body = el("tbody");
   const maxes = cols.map(c => c.bar ? Math.max(1, ...rows.map(r => +c.get(r) || 0)) : 0);
