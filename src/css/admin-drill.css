@@ -95,6 +95,9 @@ td:first-child { min-width: 104px; }
 /* the player's name stays in view while the row swipes sideways (RTL: the first column is the right-hand one) */
 .people th:first-child, .people td:first-child { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--panel-solid); }
 .people thead th:first-child { z-index: 2; }
+/* Safari (iPhone): while the PAGE scrolls, the sticky name column was dropped from the picture and came back when the
+   page stopped (Chen, 2026-12-04). The table's scroller as its own compositing layer keeps it painted. */
+.people .scroll { will-change: transform; -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0); }
 /* "אונליין היום: X משחקים · Y חיפשו" under the chips (hidden until public.admin_online_today answers) */
 .online-today { margin: -2px 2px 10px; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .online-today b { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
