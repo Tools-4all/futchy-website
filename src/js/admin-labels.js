@@ -19,14 +19,19 @@ window.FutchyLabels = (() => {
     stars25: ["25 מטבעות (חדרים עם חברים)", 1990], stars60: ["60 מטבעות (חדרים עם חברים)", 3990],
     stars140: ["140 מטבעות (חדרים עם חברים)", 7990], stars320: ["320 מטבעות (חדרים עם חברים)", 14990],
   };
-  /** A product id -> "2,500 כסף" (and its store price, "₪4.90"). */
+  /** Google Play's ids are the App Store's names under co.futchy. (Play allows no capitals): co.futchy.coins2500. */
+  const GP = "co.futchy.";
+  /** A product id -> "2,500 כסף" (and its App Store price, "₪4.90"), and its store: "google" (co.futchy.*) or "apple". */
   function product(id) {
-    const key = String(id || "").replace(P, "").replace(/^com\.Maagalim\.MaagalimBeach-/, "");
+    const raw = String(id || ""), store = raw.startsWith(GP) ? "google" : "apple";
+    const key = raw.replace(P, "").replace(GP, "").replace(/^com\.Maagalim\.MaagalimBeach-/, "");
     const p = PRODUCTS[key];
-    if (p) return { name: p[0], price: ils(p[1]) };
+    if (p) return { name: p[0], price: ils(p[1]), store };
     const m = /coins(\d+)$/.exec(key);
-    return { name: m ? `${n(+m[1])} כסף` : (id || "–"), price: null };
+    return { name: m ? `${n(+m[1])} כסף` : (id || "–"), price: null, store };
   }
+  /** The store's name, as the admin shows it. */
+  const storeName = (s) => s === "google" ? "Google Play" : "App Store";
 
   // ---- where the game's money came from (coins_earned "source": a grant's name or a kind of earning) -----------------
   const COMPETITIONS = { stadium: "טורניר האצטדיון", worldcup: "המונדיאל", favela: "טורניר פאבלה" };
@@ -277,7 +282,7 @@ window.FutchyLabels = (() => {
     return s && s !== "?" ? s : "לא ידוע";
   }
 
-  return { product, source, item, groupBy, event, screen: (s) => SCREENS[s] || s || "לא ידוע", shop: (s) => SHOPS[s] || s || "לא ידוע",
+  return { product, storeName, source, item, groupBy, event, screen: (s) => SCREENS[s] || s || "לא ידוע", shop: (s) => SHOPS[s] || s || "לא ידוע",
            progress: (t) => PROGRESS[t] || t || "לא ידוע", mode, ended, activity, personActivity,
            sessionBucket: (b) => SESSION_BUCKETS[b] || b, onlineVenue, platform, env, store, country, flag, device, os, venue: (v) => VENUES[v] || v };
 })();
