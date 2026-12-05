@@ -87,6 +87,7 @@ async function load() {
     if (!r.ok || !j) throw new Error(j?.message || `שגיאה ${r.status}`);
     $("gate").hidden = true; $("board").hidden = false; $("tools").hidden = false;
     render(j);
+    rejected(t);   // best effort, after the board
     $("status").textContent = "";
     $("stamp").textContent = `עודכן ${new Date(j.generated_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}`;
     retried = false;
@@ -101,6 +102,31 @@ async function load() {
       $("status").textContent = `לא הצלחנו לטעון: ${e.message}. מנסים שוב בעוד דקה.`;
     }
   } finally { loading = false; }
+}
+
+// Google Play purchases the server could not confirm with Google (20261205140000_google_iap_rejections): a forged
+// purchase, a bad token, a test purchase. Never money - a line under the real purchases, and nothing on a server
+// without the function (404) or on any failure.
+async function rejected(t) {
+  try {
+    const r = await fetch(`${BACKEND}/rest/v1/rpc/admin_google_iap_rejections`, {
+      method: "POST", headers: { apikey: ANON, Authorization: `Bearer ${t}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_days: days }) });
+    if (r.ok) rejectedLine(await r.json());
+  } catch { /* the card stays as it is */ }
+}
+
+const REJECT = { not_found: "אין הזמנה כזו ב-Google", test_purchase: "קניית בדיקה", promo_purchase: "קוד מבצע",
+                 rewarded_purchase: "קנייה תמורת צפייה", not_purchased: "לא שולמה", no_order_id: "בלי מספר הזמנה" };
+function rejectedLine(x) {
+  const card = $("purchases");
+  if (!card || !x || !(x.attempts > 0)) return;
+  card.querySelector(".buy-note--rejected")?.remove();
+  const why = (x.by_reason || []).map(r => `${REJECT[r.reason] || r.reason}: ${num(r.count)}`).join(" · ");
+  const p = el("p", "buy-note buy-note--rejected",
+    `ניסיונות קנייה ב-Google Play ש-Google לא אישרה: ${num(x.attempts)} בתקופה (${num(x.tries)} פניות, ${num(x.installs)} מכשירים)` +
+    `${why ? ` · ${why}` : ""}. לא כסף ולא נספרו למעלה: המכשיר לא קיבל עליהם כלום. מאז שהתחלנו לספור: ${num(x.all_time)}.`);
+  card.append(p);
 }
 
 // ---- Drawing ------------------------------------------------------------------------------------------------
@@ -453,6 +479,7 @@ function demo() {
     $("stamp").textContent = "נתוני דוגמה";
     document.querySelector(".navlink").search = "?demo";   // the multiplayer page's own demo
     render(demo());
+    rejectedLine({ attempts: 9, tries: 31, installs: 4, all_time: 21, by_reason: [{ reason: "not_found", count: 8 }, { reason: "test_purchase", count: 1 }] });
     return;
   }
   if ((await finishSignIn()).redirect) return;
