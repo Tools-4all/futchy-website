@@ -118,6 +118,11 @@ async function demo(fn, args) {
   if (!demoToday) demoToday = (await get("admin_played_day_0")).today;
   const want = args.p_day || demoToday;
   const back = Math.round((dayOf(demoToday) - dayOf(want)) / 864e5);
+  if (fn === "admin_online_day") {   // today and yesterday have matches; older days are before mp_matches (covered false)
+    const r = await fetch(`/__mock/${new URLSearchParams(location.search).get("demo") === "noonline" ? "none" : `${fn}_${Math.min(2, Math.max(0, back))}`}.json`);
+    if (!r.ok) throw Object.assign(new Error("missing"), { missing: true });
+    return { ...(await r.json()), day: want, is_today: back === 0 };
+  }
   const d = await get(`admin_played_day_${Math.min(6, Math.max(0, back))}`);
   return back > 6 ? { ...d, day: want, is_today: false } : d;
 }
@@ -466,18 +471,55 @@ function drawDay(d) {
                  `${num(r.new)} חדשים · ${num(r.back)} חוזרים`, `${num(r.sessions)} כניסות למשחק`],
   });
   drawDayTables(d);
+  loadOnlineDay(d.day);
+}
+
+// The online rows of "מה שיחקו" in MATCHES (Chen, 2026-12-04: "אונליין" read "התחילו 0 · סיימו 8" - the game sends no
+// mode_start for online, and online_end comes once per phone, so 4 matches of 2 phones read as 8). public.admin_online_day
+// (tools/sql/, not applied yet) counts analytics.mp_matches, one row per online match, for the same day and the same
+// store filter as admin_played_day: one row for footvolley and one for circles. Until it is on the server, on any failure,
+// and on days before mp_matches has data (covered false) the page keeps the phone-based row, labelled as phones.
+let onlineDay = null, onlineDayOff = false, onlineDayWant = null;
+async function loadOnlineDay(want) {
+  if (onlineDayOff || onlineDay?.day === want || onlineDayWant === want) return;
+  onlineDayWant = want;
+  let data = null;
+  try {
+    const r = DEMO ? await demo("admin_online_day", { p_day: want }) : await quietRpc("admin_online_day", { p_day: want, p_store: L.store.server });
+    data = r && Array.isArray(r.modes) && r.day === want ? r : null;
+  } catch (e) {
+    if (e.missing) onlineDayOff = true;   // not on the server: no more asking until the page is opened again
+  }
+  if (onlineDayWant !== want) return;   // another day was picked meanwhile
+  onlineDayWant = null;
+  onlineDay = { day: want, data };
+  if (data && dayInfo?.day === want) drawDayTables(dayInfo);
 }
 
 function drawDayTables(d) {
   // modes: started (mode_start) beside finished (circle_end / match_end / online_end), one row each
+  const od = onlineDay?.day === d.day && onlineDay.data?.covered ? onlineDay.data : null;
   const modes = new Map();
-  const row = (k, label) => modes.get(k) || modes.set(k, { k, label, starts: 0, plays: 0, players: 0, avg: null, wins: null }).get(k);
-  for (const m of d.mode_starts) { const r = row(`${m.mode}|${m.mode === "footvolley" ? m.venue : ""}`, L.mode(m.mode, m.venue)); r.starts += m.starts; r.players = Math.max(r.players, m.players); }
+  const row = (k, label) => modes.get(k) || modes.set(k, { k, label, starts: k === "online|" ? null : 0, plays: 0, players: 0, avg: null, wins: null }).get(k);
+  for (const m of d.mode_starts) {
+    if (od && m.mode === "online") continue;
+    const r = row(`${m.mode}|${m.mode === "footvolley" ? m.venue : ""}`, L.mode(m.mode, m.venue)); r.starts = (r.starts || 0) + m.starts; r.players = Math.max(r.players, m.players);
+  }
   for (const m of d.mode_ends) {
+    if (od && m.event === "online_end") continue;   // the matches below replace the phones
     const k = m.event === "circle_end" ? "circle|" : m.event === "match_end" ? `footvolley|${m.venue}` : `online|`;
-    const r = row(k, L.ended(m.event, m.venue));
+    const r = row(k, k === "online|" ? "אונליין (טלפונים)" : L.ended(m.event, m.venue));
+    if (k === "online|") r.note = "כל טלפון שסיים נספר · לא נשלחות התחלות";
     r.plays += m.plays; r.players = Math.max(r.players, m.players); r.avg = m.avg_seconds; r.wins = m.event === "circle_end" ? null : m.wins;
   }
+  for (const m of od ? od.modes : []) {
+    if (m.mode !== "footvolley" && m.mode !== "circles" && !m.started) continue;
+    const open = (+m.started || 0) - (+m.finished || 0);
+    modes.set(`online-match|${m.mode}`, { k: `online-match|${m.mode}`, label: `אונליין · ${L.mode(m.mode)}`, starts: m.started, plays: m.finished,
+      players: m.players, avg: m.avg_seconds, wins: null, note: open > 0 ? `${num(open)} לא הסתיימו` : null });
+  }
+  const modesSub = od ? "התחילו מול סיימו · משך ממוצע של משחק שהסתיים · אונליין: משחקים, לא טלפונים"
+    : "התחילו מול סיימו · משך ממוצע של משחק שהסתיים" + (modes.has("online|") ? " · אונליין (טלפונים): כל טלפון שסיים משחק נספר לבד" : "");
   const coins = d.coins || {};
   const econ = el("article", "card");
   econ.append(el("h2", null, "הכסף של המשחק"), el("p", "sub", "כסף שהרוויחו וכסף שהוציאו בחנויות, באותו יום"));
@@ -487,13 +529,13 @@ function drawDayTables(d) {
   }
   econ.append(kv);
   $("tables").replaceChildren(
-    table("מה שיחקו", "התחילו מול סיימו · משך ממוצע של משחק שהסתיים", [
-      { label: "מצב", get: r => r.label },
+    table("מה שיחקו", modesSub, [
+      { label: "מצב", get: r => r.label, raw: r => r.note || null },
       { label: "התחילו", get: r => r.starts, num: true, bar: true },
       { label: "סיימו", get: r => r.plays, num: true },
       { label: "שחקנים", get: r => r.players, num: true, wideOnly: true },
       { label: "משך", get: r => r.avg, fmt: duration, num: true },
-      { label: "ניצחונות", short: "ניצ׳", get: r => r.wins, num: true }], [...modes.values()].sort((a, b) => (b.starts + b.plays) - (a.starts + a.plays)), { wide: true }),
+      { label: "ניצחונות", short: "ניצ׳", get: r => r.wins, num: true }], [...modes.values()].sort((a, b) => ((+b.starts || 0) + (+b.plays || 0)) - ((+a.starts || 0) + (+a.plays || 0))), { wide: true }),
     table("מדינות", "לפי הגדרת האזור בטלפון", [
       { label: "מדינה", get: r => countryName(r.country) },
       { label: "שחקנים", get: r => r.players, num: true, bar: true },
