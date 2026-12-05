@@ -37,6 +37,8 @@ const ADS = { ad_requested: "ביקשו פרסומת", ad_unavailable: "לא ה�
 // ₪ with agorot (4.90); a pack by its name in the game's store (com.Maagalim.MaagalimBeach.coins2500 -> 2,500 כסף).
 const ils = (v) => (v === null || v === undefined || Number.isNaN(+v)) ? "–" : (Math.abs(+v) >= 10000 ? `₪${kNum(+v)}` : `₪${(+v).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const pack = (p) => L.product(p).name;
+/** A product with its store when it is Google Play's (co.futchy.*): "15,000 כסף · Google Play". */
+const packAt = (p) => { const x = L.product(p); return x.store === "google" ? `${x.name} · ${L.storeName(x.store)}` : x.name; };
 const country = (c) => `${L.flag(c)} ${L.country(c)}`.trim();
 
 // ---- Sign-in (shared: admin-auth.js) -------------------------------------------------------------------------
@@ -256,7 +258,7 @@ function purchases(iap, per) {
   }
   const r = iap.real, f = iap.refunded || {}, all = iap.real_all_time || {};
   const card = table("קניות בכסף אמיתי", `${per} · קניות אמיתיות מהחנות, בלי קניות בדיקה`, [
-    { label: "מה קנו", get: x => pack(x.product), raw: x => x.product },
+    { label: "מה קנו", get: x => packAt(x.product), raw: x => x.product },
     { label: "קניות", get: x => x.count, num: true, bar: true },
     { label: "שולם", get: x => x.ils, fmt: ils, num: true }], r.by_product, "אין קניות בכסף אמיתי בתקופה.");
   card.id = "purchases";
@@ -266,7 +268,17 @@ function purchases(iap, per) {
              el("span", null, `${num(r.count)} קניות · ${num(r.buyers)} קונים`),
              el("span", "buy-sum__all", `מאז ההשקה: ${num(all.count)} קניות, ${ils(all.ils)}`));
   card.querySelector(".sub").after(sum);
+  // Google Play's rows (since 20261205120000 - a guest's too) beside the App Store's: per store, from the products
+  const by = { apple: { n: 0, ils: 0 }, google: { n: 0, ils: 0 } };
+  for (const x of r.by_product || []) { const b = by[L.product(x.product).store]; b.n += x.count || 0; b.ils += +x.ils || 0; }
+  if (by.google.n > 0) {
+    const split = el("div", "buy-sum buy-sum--stores");
+    split.append(el("span", null, `${L.storeName("apple")}: ${num(by.apple.n)} קניות, ${ils(by.apple.ils)}`),
+                 el("span", null, `${L.storeName("google")}: ${num(by.google.n)} קניות, ${ils(by.google.ils)}`));
+    sum.after(split);
+  }
   if (r.ils_unknown > 0) card.append(el("p", "buy-note", `${num(r.ils_unknown)} קניות בלי סכום ידוע (החנות לא שלחה מחיר) - לא נכללו בסכום.`));
+  if (by.google.n > 0) card.append(el("p", "buy-note", "קניות ב-Google Play של שחקנים לא מחוברים נרשמות אחרי ש-Google אישרה אותן לשרת: הן בקניות ובסכום, לא במספר הקונים (אין להן חשבון). סכום שלא בשקלים מוצג לפי מחיר המוצר בחנות הישראלית."));
   if (r.recent?.length) {
     card.append(el("h3", null, "אחרונות"));
     const ul = el("ul", "buys");
@@ -275,7 +287,7 @@ function purchases(iap, per) {
       const paid = x.currency && x.currency !== "ILS" && x.price !== null ? `\u2066${(+x.price).toFixed(2)} ${x.currency}\u2069` : ils(x.ils);
       li.title = x.product || "";
       li.append(el("span", "buys__who", x.username || "(אין שם משתמש)"),
-                el("span", "buys__what", `${pack(x.product)} · ${paid}${x.storefront && x.storefront !== "ISR" ? ` · ${L.country(x.storefront)}` : ""}`),
+                el("span", "buys__what", `${packAt(x.product)} · ${paid}${x.storefront && x.storefront !== "ISR" && x.storefront !== "IL" ? ` · ${L.country(x.storefront)}` : ""}`),
                 el("span", "buys__at", new Date(x.at).toLocaleString("he-IL", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" })));
       ul.append(li);
     }
@@ -411,11 +423,14 @@ function demo() {
     items: [{ item: "BALL_SandyIsrael", purchases: 88, coins: 264000 }, { item: "TORSO_MG22", purchases: 71, coins: 17750 },
             { item: "skill_hip_ginga", purchases: 40, coins: 200000 }, { item: "BALL_WhiteRed", purchases: 33, coins: 19800 }],
     iap: { started: 64, failed: 9, buyers: 21, actives: 1290, succeeded: { "com.Maagalim.MaagalimBeach.coins2500": 13, "com.Maagalim.MaagalimBeach.coins6000": 7, "com.Maagalim.MaagalimBeach.coins15000": 3 },
-           real: { count: 18, buyers: 15, coins: 112500, ils: 189.2, ils_unknown: 0, last_at: new Date().toISOString(),
+           real: { count: 21, buyers: 15, coins: 154500, ils: 249.0, ils_unknown: 0, last_at: new Date().toISOString(),
                    by_product: [{ product: "com.Maagalim.MaagalimBeach.coins2500", count: 11, coins: 27500, ils: 53.9 },
                                 { product: "com.Maagalim.MaagalimBeach.coins6000", count: 5, coins: 30000, ils: 49.5 },
-                                { product: "com.Maagalim.MaagalimBeach.coins15000", count: 2, coins: 30000, ils: 39.8 }],
-                   recent: [{ at: new Date(Date.now() - 36e5).toISOString(), product: "com.Maagalim.MaagalimBeach.coins2500", ils: 4.9, price: 4.9, currency: "ILS", storefront: "ISR", username: "sandy_king" },
+                                { product: "co.futchy.coins15000", count: 2, coins: 30000, ils: 39.8 },
+                                { product: "com.Maagalim.MaagalimBeach.coins15000", count: 2, coins: 30000, ils: 39.8 },
+                                { product: "co.futchy.mysterybox", count: 1, coins: 6000, ils: 9.9 }],
+                   recent: [{ at: new Date(Date.now() - 18e5).toISOString(), product: "co.futchy.coins15000", ils: 19.9, price: 49.9, currency: "BRL", storefront: "BR", username: null },
+                            { at: new Date(Date.now() - 36e5).toISOString(), product: "com.Maagalim.MaagalimBeach.coins2500", ils: 4.9, price: 4.9, currency: "ILS", storefront: "ISR", username: "sandy_king" },
                             { at: new Date(Date.now() - 9e6).toISOString(), product: "com.Maagalim.MaagalimBeach.coins6000", ils: 9.9, price: 2.99, currency: "USD", storefront: "USA", username: "rio_volley" },
                             { at: new Date(Date.now() - 2e7).toISOString(), product: "com.Maagalim.MaagalimBeach.coins2500", ils: 4.9, price: 4.9, currency: "ILS", storefront: "ISR", username: null }] },
            refunded: { count: 1, ils: 4.9 }, real_all_time: { count: 41, ils: 402.6, buyers: 30 } },
